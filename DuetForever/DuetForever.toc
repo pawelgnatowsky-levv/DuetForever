@@ -2,7 +2,7 @@
 ## Title: Duet Forever
 ## Notes: Granie w duecie i solo: partner, pingi, wspolne cele, porownanie questow, przypomnienia o buffach i sealach.
 ## Author: Levv & Julcia (prototyp: Claude)
-## Version: 0.2.3
+## Version: 0.2.4
 ## SavedVariables: DuetForeverDB
 ## SavedVariablesPerCharacter: DuetForeverCharDB
 

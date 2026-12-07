@@ -5,7 +5,7 @@
 
 local ADDON = ...
 local PREFIX = "DuetFvr"
-local VERSION = "0.2.3"
+local VERSION = "0.2.4"
 
 local DB                       -- SavedVariables (konto)
 local CDB                      -- SavedVariablesPerCharacter (profil postaci)
@@ -204,7 +204,7 @@ pumpFrame:SetScript("OnUpdate", function(self)
 end)
 
 -- wiadomosci, ktore mozna wyrzucic przy zatorze (i tak przyjda w nastepnej synchronizacji)
-local DROPPABLE = { GS = true, GD = true, ST = true, PG = true }
+local DROPPABLE = { GS = true, GD = true, ST = true, PG = true, PO = true }
 -- msg musi byc juz oczyszczony (pola przez Clean, separator "^"); front = na poczatek kolejki
 local function Enqueue(msg, front)
   if not IsInGroup() then return end
@@ -213,6 +213,7 @@ local function Enqueue(msg, front)
   for i, m in ipairs(queue) do
     if m == msg then return end                                 -- ta sama wiadomosc juz czeka
     if kind == "ST" and m:match("^ST%^") then queue[i] = msg return end -- czekajacy status: tylko najnowszy
+    if kind == "PO" and m:match("^PO%^") then queue[i] = msg return end -- pozycja: tylko najnowsza
   end
   if #queue >= 80 then                                          -- bezpiecznik: wyrzuc najstarsza "zbedna"
     for i, m in ipairs(queue) do
@@ -260,16 +261,29 @@ local PINGS = {
   chodz  = "Chodz do mnie!",
   pull   = "PULLUJE!",
   innervate = "Innervate prosze!",
+  sos    = "RATUNKU!!!",
 }
 local lastPingShown = {}
 local function ShowPing(from, kind)
   local txt = PINGS[kind]
   if not txt then return end
+  if kind == "sos" then
+    -- czerwony, glosniejszy alarm
+    if RaidNotice_AddMessage and RaidWarningFrame then
+      RaidNotice_AddMessage(RaidWarningFrame, "|cffff2020" .. from .. ": " .. txt .. "|r", { r = 1, g = 0.1, b = 0.1 })
+    else
+      BigText(from .. ": " .. txt)
+    end
+    Sound(SOUNDKIT and SOUNDKIT.RAID_WARNING)
+    Sound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3)
+    Print("|cffff2020" .. from .. " wola o pomoc!|r")
+    return
+  end
   BigText(from .. ": " .. txt)
   Sound()
 end
 local function Ping(kind)
-  if not PINGS[kind] then Print("Nieznany ping. Dostepne: czekaj, gotowe, mana, chodz, pull, innervate") return end
+  if not PINGS[kind] then Print("Nieznany ping. Dostepne: czekaj, gotowe, mana, chodz, pull, innervate, sos") return end
   if IsInGroup() then Send("PG", kind) else ShowPing("(test) " .. myName, kind) end
 end
 
@@ -492,6 +506,8 @@ local function OnAddonMessage(prefix, text, channel, sender)
     P.rested = NumIn(a[5], 0, 1e9)
     P.mana, P.manaMax = NumIn(a[6], 0, 1e7), NumIn(a[7], 1, 1e7)
     if RAID_CLASS_COLORS and RAID_CLASS_COLORS[a[8] or ""] then P.class = a[8] end
+  elseif cmd == "PO" then
+    P.posMap, P.posX, P.posY, P.posAt = NumIn(a[2], 1, 1e6), NumIn(a[3], 0, 1), NumIn(a[4], 0, 1), GetTime()
   elseif cmd == "PG" then
     local kind = a[2] or ""
     if PINGS[kind] and GetTime() - (lastPingShown[kind] or 0) >= 1.5 then
@@ -743,6 +759,24 @@ for i, b in ipairs(buttons) do
   btn:SetScript("OnClick", function() Ping(b[2]) end)
   pingButtons[#pingButtons + 1] = btn
 end
+-- SOS: czerwony przycisk w rogu panelu
+do
+  local sos = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
+  sos:SetSize(36, 18)
+  sos:SetPoint("TOPRIGHT", -6, -5)
+  sos:SetText("|cffff3030SOS|r")
+  sos:GetFontString():SetFontObject("GameFontNormalSmall")
+  sos:SetScript("OnClick", function() Ping("sos") end)
+  sos:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Ratunku!")
+    GameTooltip:AddLine("Partner dostaje duzy czerwony alarm z dzwiekiem.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  sos:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  pingButtons[#pingButtons + 1] = sos
+  F.title:SetPoint("RIGHT", -46, 0)
+end
 
 local function ClassColor(class)
   local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
@@ -861,6 +895,422 @@ F:SetScript("OnUpdate", function(_, dt)
   if elapsed < 0.25 then return end
   elapsed = 0
   UpdateBars()
+end)
+
+---------------------------------------------------------------------------
+-- Gdzie jest partner: strzalka na ekranie, znacznik na mapie swiata i minimapie
+-- Pozycje bierzemy z C_Map dla czlonka party; gdy gra jej nie poda,
+-- uzywamy pozycji wyslanej przez addon partnera (PO co ~3 s w ruchu).
+-- W lochach gra nie podaje pozycji: wtedy strzalka pokazuje tylko "w lochu".
+---------------------------------------------------------------------------
+local LOC = {}
+local function MapPos(mapID, unit)
+  if not (C_Map and C_Map.GetPlayerMapPosition) or not mapID then return nil end
+  local ok, pos = pcall(C_Map.GetPlayerMapPosition, mapID, unit)
+  if not ok or not pos then return nil end
+  local x, y = pos.x, pos.y
+  if x == nil and pos.GetXY then x, y = pos:GetXY() end
+  if IsSecret(x) or IsSecret(y) or not x or not y or (x == 0 and y == 0) then return nil end
+  return x, y
+end
+
+-- przelicz pozycje z jednej mapy na inna (przez wspolrzedne swiata)
+local function ConvertPos(fromMap, x, y, toMap)
+  if fromMap == toMap then return x, y end
+  if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
+  local ok, cont, world = pcall(C_Map.GetWorldPosFromMapPos, fromMap, CreateVector2D(x, y))
+  if not ok or not cont or not world then return nil end
+  local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, cont, world, toMap)
+  if not ok2 or not pos then return nil end
+  local nx, ny = pos.x, pos.y
+  if not nx or nx < 0 or nx > 1 or ny < 0 or ny > 1 then return nil end
+  return nx, ny
+end
+
+-- pozycja partnera na podanej mapie
+local function PartnerPosOn(mapID)
+  local unit = PartnerUnit()
+  if unit then
+    local x, y = MapPos(mapID, unit)
+    if x then return x, y end
+  end
+  if P.posMap and P.posAt and GetTime() - P.posAt < 15 then
+    return ConvertPos(P.posMap, P.posX, P.posY, mapID)
+  end
+end
+
+local function MyMap()
+  if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+  local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
+  if ok and m and not IsSecret(m) then return m end
+end
+
+-- odleglosc w jardach i kat (jak GetPlayerFacing: 0 = polnoc, przeciwnie do wskazowek zegara)
+local function PartnerVector()
+  local map = MyMap()
+  if not map then return nil end
+  local px, py = MapPos(map, "player")
+  local tx, ty = PartnerPosOn(map)
+  if not px or not tx then return nil end
+  local w, h = 1000, 1000
+  if C_Map.GetMapWorldSize then
+    local ok, mw, mh = pcall(C_Map.GetMapWorldSize, map)
+    if ok and mw and mw > 0 then w, h = mw, mh end
+  end
+  local dx, dy = (tx - px) * w, (ty - py) * h -- dx: wschod, dy: poludnie
+  return math.sqrt(dx * dx + dy * dy), math.atan2(-dx, -dy)
+end
+
+-- wysylka wlasnej pozycji (poza lochami, tylko gdy sie ruszamy)
+local lastSentPos, lastPosAt = "", 0
+local function SendPosition()
+  if not IsInGroup() or (IsInInstance and IsInInstance()) then return end
+  local map = MyMap()
+  if not map then return end
+  local x, y = MapPos(map, "player")
+  if not x then return end
+  local key = string.format("%d^%.4f^%.4f", map, x, y)
+  if key == lastSentPos and GetTime() - lastPosAt < 30 then return end
+  lastSentPos, lastPosAt = key, GetTime()
+  Enqueue("PO^" .. key)
+end
+
+local function PartnerColor()
+  local unit = PartnerUnit()
+  local class = unit and select(2, UnitClass(unit)) or P.class
+  local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+  if c then return c.r, c.g, c.b end
+  return 0.3, 1, 0.3
+end
+
+-- 1) strzalka na ekranie
+local function CreateArrow()
+  local A = CreateFrame("Frame", "DuetPartnerArrow", UIParent)
+  A:SetSize(64, 80)
+  if CDB.arrowPos then A:SetPoint(CDB.arrowPos[1], UIParent, CDB.arrowPos[2], CDB.arrowPos[3], CDB.arrowPos[4])
+  else A:SetPoint("TOP", UIParent, "TOP", 0, -140) end
+  A.arrow = A:CreateTexture(nil, "ARTWORK")
+  A.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+  A.arrow:SetSize(52, 52)
+  A.arrow:SetPoint("TOP")
+  A.name = A:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  A.name:SetPoint("TOP", A.arrow, "BOTTOM", 0, 2)
+  A.dist = A:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  A.dist:SetPoint("TOP", A.name, "BOTTOM", 0, -1)
+  A:SetMovable(true)
+  A:EnableMouse(true)
+  A:RegisterForDrag("LeftButton")
+  A:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
+  A:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, rel, x, y = self:GetPoint()
+    CDB.arrowPos = { point, rel, x, y }
+  end)
+  A:Hide()
+  LOC.arrow = A
+end
+
+local function UpdateArrow(dist, angle)
+  local A = LOC.arrow
+  if not A then return end
+  local mode = CDB.arrow or "auto" -- auto = gdy dalej niz 40 jardow
+  local unit = PartnerUnit()
+  if mode == "off" or not unit then if A:IsShown() then A:Hide() end return end
+  local r, g, b = PartnerColor()
+  A.name:SetText(UnitName(unit) or "")
+  A.name:SetTextColor(r, g, b)
+  if not dist then
+    local inInst = IsInInstance and IsInInstance()
+    if mode == "on" or inInst then
+      A:Show()
+      A.arrow:SetAlpha(0.25)
+      A.arrow:SetRotation(0)
+      A.dist:SetText(inInst and "w lochu: brak pozycji" or "brak pozycji")
+    else
+      A:Hide()
+    end
+    return
+  end
+  if mode == "auto" and dist < 40 then if A:IsShown() then A:Hide() end return end
+  local facing = GetPlayerFacing and GetPlayerFacing()
+  if not facing or IsSecret(facing) then facing = 0 end
+  A:Show()
+  A.arrow:SetAlpha(1)
+  A.arrow:SetRotation(angle - facing)
+  A.arrow:SetVertexColor(r, g, b)
+  A.dist:SetText(string.format("%d yd", math.floor(dist + 0.5)))
+end
+
+-- 2) znacznik na mapie swiata (duza pinezka w kolorze klasy z pulsem)
+local function CreateWorldPin()
+  if not (WorldMapFrame and WorldMapFrame.GetCanvas) then return end
+  local canvas = WorldMapFrame:GetCanvas()
+  local pin = CreateFrame("Frame", nil, canvas)
+  pin:SetSize(28, 28)
+  pin:SetFrameStrata("HIGH")
+  pin.ring = pin:CreateTexture(nil, "BACKGROUND")
+  pin.ring:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  pin.ring:SetBlendMode("ADD")
+  pin.ring:SetPoint("CENTER")
+  pin.ring:SetSize(64, 64)
+  pin.dot = pin:CreateTexture(nil, "ARTWORK")
+  pin.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask") -- biale kolko, barwione na kolor klasy
+  pin.dot:SetAllPoints()
+  pin.label = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  pin.label:SetPoint("BOTTOM", pin, "TOP", 0, 2)
+  pin:Hide()
+  LOC.worldPin = pin
+end
+
+local function UpdateWorldPin()
+  local pin = LOC.worldPin
+  if not pin then return end
+  if CDB.mapPin == false or not WorldMapFrame:IsShown() or not PartnerUnit() then if pin:IsShown() then pin:Hide() end return end
+  local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+  local x, y = PartnerPosOn(mapID)
+  if not x then pin:Hide() return end
+  local canvas = WorldMapFrame:GetCanvas()
+  local scale = (WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.GetCanvasScale and WorldMapFrame.ScrollContainer:GetCanvasScale()) or 1
+  pin:SetScale(1 / scale)
+  pin:ClearAllPoints()
+  pin:SetPoint("CENTER", canvas, "TOPLEFT", x * canvas:GetWidth() * scale, -y * canvas:GetHeight() * scale)
+  local r, g, b = PartnerColor()
+  pin.dot:SetVertexColor(r, g, b)
+  pin.ring:SetVertexColor(r, g, b)
+  pin.ring:SetAlpha(0.5 + 0.4 * math.sin(GetTime() * 4))
+  pin.label:SetText(UnitName(PartnerUnit()) or "")
+  pin.label:SetTextColor(r, g, b)
+  pin:Show()
+end
+
+-- 3) minimapa: wyrazna ikona, na krawedzi gdy partner jest poza zasiegiem
+local MINIMAP_RADIUS = { [0] = 233.3, 200, 166.7, 133.3, 100, 66.7 }
+local function CreateMinimapPin()
+  if not Minimap then return end
+  local pin = CreateFrame("Frame", nil, Minimap)
+  pin:SetSize(18, 18)
+  pin:SetFrameLevel(Minimap:GetFrameLevel() + 10)
+  pin.dot = pin:CreateTexture(nil, "OVERLAY")
+  pin.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+  pin.dot:SetAllPoints()
+  pin.edge = pin:CreateTexture(nil, "OVERLAY")
+  pin.edge:SetTexture("Interface\\Minimap\\MinimapArrow")
+  pin.edge:SetSize(20, 20)
+  pin.edge:SetPoint("CENTER")
+  pin:Hide()
+  LOC.miniPin = pin
+end
+
+local function UpdateMinimapPin(dist, angle)
+  local pin = LOC.miniPin
+  if not pin then return end
+  if CDB.mapPin == false or not dist then if pin:IsShown() then pin:Hide() end return end
+  local zoom = Minimap:GetZoom() or 0
+  local radiusYards = MINIMAP_RADIUS[zoom] or 233.3
+  local rotate = GetCVar and GetCVar("rotateMinimap") == "1"
+  local a = angle
+  if rotate then
+    local facing = GetPlayerFacing and GetPlayerFacing()
+    if facing and not IsSecret(facing) then a = angle - facing end
+  end
+  local half = Minimap:GetWidth() / 2
+  local frac = dist / radiusYards
+  local onEdge = frac > 0.95
+  if onEdge then frac = 0.95 end
+  local px, py = -math.sin(a) * frac * half, math.cos(a) * frac * half
+  pin:ClearAllPoints()
+  pin:SetPoint("CENTER", Minimap, "CENTER", px, py)
+  local r, g, b = PartnerColor()
+  pin.dot:SetVertexColor(r, g, b)
+  pin.edge:SetVertexColor(r, g, b)
+  pin.dot:SetShown(not onEdge)
+  pin.edge:SetShown(onEdge)
+  if onEdge then pin.edge:SetRotation(a) end
+  pin:Show()
+end
+
+local function CreateLocator()
+  CreateArrow()
+  CreateWorldPin()
+  CreateMinimapPin()
+  local acc, sendAcc = 0, 0
+  local ticker = CreateFrame("Frame")
+  ticker:SetScript("OnUpdate", function(_, dt)
+    acc, sendAcc = acc + dt, sendAcc + dt
+    if sendAcc > 3 then sendAcc = 0 SendPosition() end
+    if acc < 0.05 then return end
+    acc = 0
+    local dist, angle = PartnerVector()
+    UpdateArrow(dist, angle)
+    UpdateMinimapPin(dist, angle)
+    UpdateWorldPin()
+  end)
+end
+
+---------------------------------------------------------------------------
+-- Paladyn: licznik seala (ikona z odliczaniem + pasek)
+-- W walce aury sa "secret", wiec czas liczymy od rzucenia seala
+-- (UNIT_SPELLCAST_SUCCEEDED gracza), a poza walka korygujemy z aury.
+-- Judgement zuzywa seal.
+---------------------------------------------------------------------------
+local SEAL_DURATION = 30
+local JUDGEMENT = 20271
+local SL -- ramka licznika
+local seal = { expires = nil, duration = SEAL_DURATION, icon = nil, name = nil }
+
+local function SealSpellInfo(spellID)
+  if not spellID or IsSecret(spellID) then return nil end
+  if IDS.seal and IDS.seal[spellID] then return true end
+  local n = SpellName(spellID)
+  if n and not IsSecret(n) and NAMES.seal and NAMES.seal[n] then return true end
+  return false
+end
+
+local function SealTexture(spellID)
+  return (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID)) or (GetSpellTexture and GetSpellTexture(spellID))
+end
+
+-- poza walka: odczyt prawdziwego czasu z aury
+local function SyncSealFromAura()
+  if InCombat() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+  for i = 1, 40 do
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or not aura then break end
+    if IsSecret(aura.name) or IsSecret(aura.spellId) then return end
+    if NAMES.seal[aura.name] or IDS.seal[aura.spellId] then
+      local exp, dur = Num(aura.expirationTime), Num(aura.duration)
+      if exp and exp > 0 then seal.expires, seal.duration = exp, (dur and dur > 0) and dur or SEAL_DURATION end
+      seal.icon, seal.name = aura.icon, aura.name
+      return
+    end
+  end
+  seal.expires = nil -- brak seala
+end
+
+local function SealColor(left)
+  if left > 10 then return 1, 0.82, 0.2 end -- zloty
+  if left > 5 then return 1, 0.5, 0.1 end   -- pomaranczowy
+  return 1, 0.15, 0.1                       -- czerwony
+end
+
+local warned5
+local function UpdateSealDisplay()
+  if not SL then return end
+  if CDB.sealTimer == false then if SL:IsShown() then SL:Hide() end return end
+  local left = seal.expires and (seal.expires - GetTime()) or nil
+  if left and left <= 0 then seal.expires, left = nil, nil end
+  if left then
+    if not SL:IsShown() then SL:Show() end
+    SL.icon:SetDesaturated(false)
+    SL.icon:SetVertexColor(1, 1, 1)
+    if seal.icon then SL.icon:SetTexture(seal.icon) end
+    local r, g, b = SealColor(left)
+    SL.bar:SetMinMaxValues(0, seal.duration or SEAL_DURATION)
+    SL.bar:SetValue(left)
+    SL.bar:SetStatusBarColor(r, g, b)
+    SL.time:SetText(left >= 10 and string.format("%d", left) or string.format("%.1f", left))
+    SL.time:SetTextColor(r, g, b)
+    SL.name:SetText(seal.name or "Seal")
+    -- puls ponizej 5 s
+    SL.glow:SetAlpha(left <= 5 and (0.35 + 0.35 * math.sin(GetTime() * 8)) or 0)
+    if left <= 5 and not warned5 then warned5 = true if CDB.sealSound then Sound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_2) end end
+    if left > 5 then warned5 = false end
+  elseif InCombat() then
+    -- w walce bez seala: wyszarzona ikona i czerwony napis
+    if not SL:IsShown() then SL:Show() end
+    SL.icon:SetDesaturated(true)
+    SL.icon:SetVertexColor(1, 0.4, 0.4)
+    SL.bar:SetValue(0)
+    SL.time:SetText("")
+    SL.name:SetText("|cffff3030BRAK SEALA|r")
+    SL.glow:SetAlpha(0.5 + 0.3 * math.sin(GetTime() * 6))
+  else
+    if SL:IsShown() then SL:Hide() end
+  end
+end
+
+local function OnPlayerCast(spellID)
+  if SealSpellInfo(spellID) then
+    seal.expires, seal.duration = GetTime() + SEAL_DURATION, SEAL_DURATION
+    seal.icon = SealTexture(spellID) or seal.icon
+    seal.name = SpellName(spellID) or seal.name
+    warned5 = false
+    -- poza walka zaraz poprawimy z aury (czas z Forever, jesli inny niz 30 s)
+    C_Timer.After(0.3, SyncSealFromAura)
+  elseif spellID == JUDGEMENT and not IsSecret(spellID) then
+    seal.expires = nil
+  end
+end
+
+local function CreateSealTimer()
+  if myClass ~= "PALADIN" or SL then return end
+  SL = CreateFrame("Frame", "DuetSealTimer", UIParent)
+  SL:SetSize(190, 40)
+  if CDB.sealPos then
+    SL:SetPoint(CDB.sealPos[1], UIParent, CDB.sealPos[2], CDB.sealPos[3], CDB.sealPos[4])
+  else
+    SL:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
+  end
+  -- ikona z ramka
+  SL.icon = SL:CreateTexture(nil, "ARTWORK")
+  SL.icon:SetSize(36, 36)
+  SL.icon:SetPoint("LEFT", 2, 0)
+  SL.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  SL.icon:SetTexture(134400)
+  local iconBorder = CreateFrame("Frame", nil, SL, "BackdropTemplate")
+  iconBorder:SetPoint("TOPLEFT", SL.icon, -2, 2)
+  iconBorder:SetPoint("BOTTOMRIGHT", SL.icon, 2, -2)
+  iconBorder:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10 })
+  iconBorder:SetBackdropBorderColor(1, 0.82, 0.2, 0.9)
+  -- swiecenie przy koncu
+  SL.glow = SL:CreateTexture(nil, "OVERLAY")
+  SL.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  SL.glow:SetBlendMode("ADD")
+  SL.glow:SetVertexColor(1, 0.3, 0.1)
+  SL.glow:SetSize(70, 70)
+  SL.glow:SetPoint("CENTER", SL.icon, "CENTER")
+  SL.glow:SetAlpha(0)
+  -- pasek
+  SL.bar = CreateFrame("StatusBar", nil, SL)
+  SL.bar:SetPoint("BOTTOMLEFT", SL.icon, "BOTTOMRIGHT", 8, 1)
+  SL.bar:SetPoint("RIGHT", SL, "RIGHT", -2, 0)
+  SL.bar:SetHeight(14)
+  SL.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  SL.bar:SetMinMaxValues(0, SEAL_DURATION)
+  local bg = SL.bar:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0, 0, 0, 0.65)
+  local barBorder = CreateFrame("Frame", nil, SL.bar, "BackdropTemplate")
+  barBorder:SetPoint("TOPLEFT", -2, 2)
+  barBorder:SetPoint("BOTTOMRIGHT", 2, -2)
+  barBorder:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8 })
+  barBorder:SetBackdropBorderColor(0.6, 0.6, 0.6, 0.9)
+  SL.name = SL:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  SL.name:SetPoint("BOTTOMLEFT", SL.bar, "TOPLEFT", 1, 3)
+  SL.time = SL:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  SL.time:SetPoint("BOTTOMRIGHT", SL.bar, "TOPRIGHT", -1, 1)
+  -- przesuwanie: Shift + przeciagnij
+  SL:SetMovable(true)
+  SL:EnableMouse(true)
+  SL:RegisterForDrag("LeftButton")
+  SL:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
+  SL:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local point, _, rel, x, y = self:GetPoint()
+    CDB.sealPos = { point, rel, x, y }
+  end)
+  SL:Hide()
+end
+
+-- ramka do odswiezania (dziala tez, gdy licznik jest ukryty)
+local sealTicker = CreateFrame("Frame")
+local sealAcc = 0
+sealTicker:SetScript("OnUpdate", function(_, dt)
+  if not SL then return end
+  sealAcc = sealAcc + dt
+  if sealAcc < 0.05 then return end
+  sealAcc = 0
+  UpdateSealDisplay()
 end)
 
 ---------------------------------------------------------------------------
@@ -1112,6 +1562,8 @@ E:SetScript("OnEvent", function(_, event, ...)
     if CDB.solo == nil then CDB.solo = true end
     CreateBlessButton()
     CreateCatManaBar()
+    CreateSealTimer()
+    CreateLocator()
     if DB.pos then F:ClearAllPoints() F:SetPoint(DB.pos[1], UIParent, DB.pos[2], DB.pos[3], DB.pos[4]) end
     C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
     BuildSpellNames()
@@ -1122,6 +1574,7 @@ E:SetScript("OnEvent", function(_, event, ...)
     if ... == PREFIX then OnAddonMessage(...) end
     return
   elseif event == "UNIT_AURA" then
+    if SL and ... == "player" then SyncSealFromAura() end
     if IsWatchedUnit(...) then MarkDirty() end
     return
   elseif event == "UPDATE_SHAPESHIFT_FORM" or event == "UNIT_DISPLAYPOWER" then
@@ -1132,12 +1585,17 @@ E:SetScript("OnEvent", function(_, event, ...)
       C_Timer.After(3, function() shiftStatusPending = false SendStatus() end)
     end
     return
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    local unit, _, spellID = ...
+    if unit == "player" and myClass == "PALADIN" then OnPlayerCast(spellID) end
+    return
   elseif event == "QUEST_LOG_UPDATE" then
     questCache = nil
   elseif event == "GROUP_ROSTER_UPDATE" then
     OnRoster()
     ScheduleHello()
   elseif event == "PLAYER_ENTERING_WORLD" then
+    if SL then SyncSealFromAura() end
     UpdateCatMana()
     TrackXP()
     ScheduleHello()
@@ -1163,8 +1621,13 @@ for _, ev in ipairs({ "ADDON_LOADED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "
   pcall(E.RegisterEvent, E, ev)
 end
 -- UNIT_DISPLAYPOWER tylko dla gracza (inaczej leci dla kazdej jednostki w okolicy)
-if E.RegisterUnitEvent then pcall(E.RegisterUnitEvent, E, "UNIT_DISPLAYPOWER", "player")
-else pcall(E.RegisterEvent, E, "UNIT_DISPLAYPOWER") end
+if E.RegisterUnitEvent then
+  pcall(E.RegisterUnitEvent, E, "UNIT_DISPLAYPOWER", "player")
+  pcall(E.RegisterUnitEvent, E, "UNIT_SPELLCAST_SUCCEEDED", "player")
+else
+  pcall(E.RegisterEvent, E, "UNIT_DISPLAYPOWER")
+  pcall(E.RegisterEvent, E, "UNIT_SPELLCAST_SUCCEEDED")
+end
 
 ---------------------------------------------------------------------------
 -- Komendy
@@ -1218,6 +1681,28 @@ SlashCmdList.DUETFOREVER = function(msg)
     CDB.blessBtn = CDB.blessBtn == false
     Print("Przycisk blessingu: " .. (CDB.blessBtn and "widoczny" or "ukryty"))
     UpdateBlessButton()
+  elseif cmd == "strzalka" then
+    rest = rest:lower()
+    if rest == "on" or rest == "off" or rest == "auto" then CDB.arrow = rest end
+    Print("Strzalka do partnera: " .. (CDB.arrow or "auto") .. " (auto = gdy dalej niz 40 jardow; Shift + przeciagnij, aby przesunac)")
+  elseif cmd == "mapa" then
+    if rest == "on" then CDB.mapPin = true elseif rest == "off" then CDB.mapPin = false else CDB.mapPin = CDB.mapPin == false end
+    Print("Znacznik partnera na mapie i minimapie: " .. (CDB.mapPin ~= false and "wlaczony" or "wylaczony"))
+  elseif cmd == "sealtimer" then
+    if not SL then Print("Licznik seala jest tylko dla paladyna.") return end
+    if rest == "dzwiek" then
+      CDB.sealSound = not CDB.sealSound
+      Print("Dzwiek 5 s przed koncem seala: " .. (CDB.sealSound and "wlaczony" or "wylaczony"))
+      return
+    end
+    if rest == "on" then CDB.sealTimer = true elseif rest == "off" then CDB.sealTimer = false else CDB.sealTimer = CDB.sealTimer == false end
+    Print("Licznik seala: " .. (CDB.sealTimer ~= false and "wlaczony" or "wylaczony") .. " (Shift + przeciagnij, aby przesunac)")
+    UpdateSealDisplay()
+  elseif cmd == "sealtest" then
+    if not SL then Print("Licznik seala jest tylko dla paladyna.") return end
+    seal.expires, seal.duration, seal.name = GetTime() + SEAL_DURATION, SEAL_DURATION, "Seal (test)"
+    warned5 = false
+    Print("Testowy seal na 30 s")
   elseif cmd == "kotmana" then
     if not CM then Print("Pasek many w formie jest tylko dla druida.") return end
     if rest == "on" then CDB.catMana = true elseif rest == "off" then CDB.catMana = false else CDB.catMana = CDB.catMana == false end
@@ -1235,11 +1720,13 @@ SlashCmdList.DUETFOREVER = function(msg)
     Print("/duet partner <Imie> - ustaw partnera na stale (puste = automatycznie)")
     Print("/duet cel <tekst>, /duet cele, /duet ok <nr>, /duet usun <nr> - wspolne cele")
     Print("/duet questy - porownaj questy z partnerem")
-    Print("/duet ping czekaj / gotowe / mana / chodz / pull / innervate")
+    Print("/duet ping czekaj / gotowe / mana / chodz / pull / innervate / sos")
     Print("/duet seal, /duet buffy, /duet dzwiek [on/off] - przypomnienia")
     Print("/duet tryb auto / solo / duet - kiedy pokazywac okno partnera")
     Print("/duet solo [on/off] - podpowiedzi profilu postaci, /duet xpreset - zeruj XP/h")
     if myClass == "DRUID" then Print("/duet kotmana [on/off] - pasek many w formie kota/niedzwiedzia") end
+    Print("/duet strzalka auto / on / off, /duet mapa [on/off] - gdzie jest partner")
+    if myClass == "PALADIN" then Print("/duet sealtimer [on/off/dzwiek], /duet sealtest - licznik seala") end
     if myClass == "PALADIN" then Print("/duet bless - blessing per klasa, /duet blessbtn - pokaz/ukryj przycisk") end
     Print("/duet reset - przywroc pozycje okna")
   end

@@ -1,5 +1,11 @@
 # Duet Forever – changelog
 
+## 0.2.4 (2026-12-07) – seal, SOS, gdzie jest partner
+- Paladyn: licznik seala (ikona + pasek z odliczaniem, zloty -> pomaranczowy -> czerwony, puls w ostatnich 5 s). W walce czas liczony od rzucenia seala, poza walka korygowany z aury; Judgement konczy licznik. W walce bez seala: wyszarzona ikona "BRAK SEALA". /duet sealtimer [on/off/dzwiek], /duet sealtest. Shift + przeciagnij.
+- Przycisk SOS w rogu panelu i /duet ping sos: u partnera czerwony alarm z dzwiekiem.
+- Gdzie jest partner: strzalka na ekranie z odlegloscia (auto od 40 jardow), pulsujaca pinezka w kolorze klasy na mapie swiata i wyrazna kropka na minimapie (na krawedzi, gdy partner jest dalej). Pozycja z gry, a gdy jej nie ma, z wiadomosci PO od partnera (co ~3 s w ruchu, poza lochami). W lochach gra nie podaje pozycji. /duet strzalka auto/on/off, /duet mapa [on/off].
+- Test: tests/seal-sos-locator.lua.
+
 ## 0.2.3 (2026-12-07) – poprawki po szybkim review 0.2.2
 
 - Status do partnera (ST) nie wychodzi, gdy XP albo mana sa "secret" (walka), takze przy wymuszonym wysylaniu (awans, HI). Wczesniej partner dostawal 0% XP i tracil linie "Mana w formie".
