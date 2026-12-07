@@ -325,7 +325,7 @@ end
 ---------------------------------------------------------------------------
 local wasDead
 local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(_, event, ...)
+ev:SetScript("OnEvent", ns.Safe(function(_, event, ...)
   if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
     C_Timer.After(1, Enter)
   elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
@@ -337,19 +337,19 @@ ev:SetScript("OnEvent", function(_, event, ...)
     local _, name = ...
     OnBossDown(name)
   end
-end)
+end))
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
                      "ENCOUNTER_END", "BOSS_KILL" }) do pcall(ev.RegisterEvent, ev, e) end
 
 -- smierc celu: zapasowe wykrycie bossa (gdy ENCOUNTER_END nie przyjdzie)
 local ticker = CreateFrame("Frame")
 local acc = 0
-ticker:SetScript("OnUpdate", function(_, dt)
+ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
   acc = acc + dt
   if acc < 0.3 or not cur.id then return end
   acc = 0
-  if UnitExists("target") then
-    local dead = UnitIsDead("target")
+  if ns.Flag(UnitExists, "target") then
+    local dead = ns.Flag(UnitIsDead, "target")
     if dead and not wasDead then
       local okC, cls = pcall(UnitClassification, "target")
       local name = UnitName("target")
@@ -362,7 +362,7 @@ ticker:SetScript("OnUpdate", function(_, dt)
     end
     wasDead = dead
   end
-end)
+end))
 
 table.insert(ns.onLoad, function()
   DungeonDB()

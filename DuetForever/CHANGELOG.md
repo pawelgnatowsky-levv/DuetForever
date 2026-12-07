@@ -1,5 +1,9 @@
 # Duet Forever – changelog
 
+## 0.3.4 (2026-12-07) – poprawka bledu przy klikaniu moba
+- Funkcje gry, ktore w Forever moga zwracac wartosci "secret" (UnitIsDead, UnitIsPlayer, UnitCanAttack, UnitExists przy celu, nameplate'ach i tooltipie moba), sprawdzane bezpiecznie (ns.Flag).
+- Wszystkie zdarzenia i odswiezanie w modulach oraz strzalka/licznik seala dzialaja przez ns.Safe: blad nie wyskakuje okienkiem, tylko raz w czacie jako "Duet blad (prosze zglos)".
+
 ## 0.3.3 (2026-12-07) – nawigacja w lochach 35-50 dla tanka (nowy plik Dungeon.lua)
 - Gra nie podaje pozycji w lochach, wiec etap trasy ustalany jest z zabitych bossow (ENCOUNTER_END, BOSS_KILL, smierc celu), nazwy podstrefy i przyciskow Dalej/Wstecz.
 - Gotowe trasy z wskazowkami: Scarlet Monastery (Library, Armory, Cathedral, Graveyard: /duet loch skrzydlo), Razorfen Downs, Uldaman, Zul'Farrak, Maraudon, Sunken Temple.

@@ -6,8 +6,30 @@
 local ADDON, ns = ...
 ns = ns or {}
 ns.handlers, ns.slash, ns.help, ns.onLoad = {}, {}, {}, {}
+-- Bezpieczne wywolania: blad w jednej funkcji nie moze psuc gry ani spamowac okienkiem bledu.
+-- Kazdy inny blad wypisujemy raz w czacie, zeby dalo sie go zglosic.
+local reportedErrors, errorCount = {}, 0
+function ns.Safe(fn)
+  return function(...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+      err = tostring(err)
+      if not reportedErrors[err] and errorCount < 5 then
+        reportedErrors[err] = true
+        errorCount = errorCount + 1
+        DEFAULT_CHAT_FRAME:AddMessage("|cffff5050Duet blad (prosze zglos):|r " .. err)
+      end
+    end
+  end
+end
+-- Wynik funkcji gry albo nil, gdy jest "secret" (w walce/instancji) lub sie nie udal
+function ns.Flag(fn, ...)
+  local ok, v = pcall(fn, ...)
+  if not ok or (issecretvalue and issecretvalue(v)) then return nil end
+  return v
+end
 local PREFIX = "DuetFvr"
-local VERSION = "0.3.3"
+local VERSION = "0.3.4"
 
 local DB                       -- SavedVariables (konto)
 local CDB                      -- SavedVariablesPerCharacter (profil postaci)
@@ -689,7 +711,7 @@ local function Reminders(withPartner)
   end
 
   if myClass == "PALADIN" and DB.seal and not InCombat() and UnitExists("target")
-     and UnitCanAttack("player", "target") and not UnitIsDead("target") and HasAura("player", "seal") == false then
+     and ns.Flag(UnitCanAttack, "player", "target") and ns.Flag(UnitIsDead, "target") == false and HasAura("player", "seal") == false then
     lines[#lines + 1] = "|cffffd100Brak Seala!|r"
     local guid = UnitGUID("target")
     if not IsSecret(guid) and guid ~= lastSealWarnTarget then
@@ -1164,7 +1186,7 @@ local function CreateLocator()
   CreateMinimapPin()
   local acc, sendAcc = 0, 0
   local ticker = CreateFrame("Frame")
-  ticker:SetScript("OnUpdate", function(_, dt)
+  ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
     acc, sendAcc = acc + dt, sendAcc + dt
     if sendAcc > 3 then sendAcc = 0 SendPosition() end
     if acc < 0.05 then return end
@@ -1173,7 +1195,7 @@ local function CreateLocator()
     UpdateArrow(dist, angle)
     UpdateMinimapPin(dist, angle)
     UpdateWorldPin()
-  end)
+  end))
 end
 
 ---------------------------------------------------------------------------
@@ -1334,13 +1356,13 @@ end
 -- ramka do odswiezania (dziala tez, gdy licznik jest ukryty)
 local sealTicker = CreateFrame("Frame")
 local sealAcc = 0
-sealTicker:SetScript("OnUpdate", function(_, dt)
+sealTicker:SetScript("OnUpdate", ns.Safe(function(_, dt)
   if not SL then return end
   sealAcc = sealAcc + dt
   if sealAcc < 0.05 then return end
   sealAcc = 0
   UpdateSealDisplay()
-end)
+end))
 
 ---------------------------------------------------------------------------
 -- Druid: pasek many w formie kota/niedzwiedzia (osobny, przesuwany)

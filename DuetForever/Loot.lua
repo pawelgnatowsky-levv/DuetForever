@@ -327,7 +327,7 @@ end
 
 -- linie do tooltipa moba
 function L.MobLines(unit)
-  if not unit or not UnitExists(unit) or UnitIsPlayer(unit) then return nil end
+  if not unit or not ns.Flag(UnitExists, unit) or ns.Flag(UnitIsPlayer, unit) then return nil end
   local okG, guid = pcall(UnitGUID, unit)
   if not okG then return nil end
   local npc = NpcID(guid)
@@ -437,7 +437,7 @@ end
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 local gearPending
-ev:SetScript("OnEvent", function(_, event, ...)
+ev:SetScript("OnEvent", ns.Safe(function(_, event, ...)
   if event == "LOOT_OPENED" then
     pcall(L.OnLootOpened)
   elseif event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -447,7 +447,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
   elseif event == "SKILL_LINES_CHANGED" then
     L.DetectProfs()
   end
-end)
+end))
 for _, e in ipairs({ "LOOT_OPENED", "PLAYER_EQUIPMENT_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end

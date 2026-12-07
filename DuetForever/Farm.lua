@@ -155,7 +155,7 @@ end
 
 -- nauka respawnu: zywy mob tego samego typu pojawia sie w obozie po zabiciu
 local function OnLiveMob(unit)
-  if not UnitExists(unit) or UnitIsDead(unit) or UnitIsPlayer(unit) then return end
+  if not ns.Flag(UnitExists, unit) or ns.Flag(UnitIsDead, unit) or ns.Flag(UnitIsPlayer, unit) then return end
   local okG, guid = pcall(UnitGUID, unit)
   if not okG then return end
   local npc = NpcID(guid)
@@ -594,9 +594,9 @@ end
 ---------------------------------------------------------------------------
 local wasDead
 local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(_, event, ...)
+ev:SetScript("OnEvent", ns.Safe(function(_, event, ...)
   if event == "PLAYER_TARGET_CHANGED" then
-    wasDead = UnitExists("target") and UnitIsDead("target")
+    wasDead = ns.Flag(UnitExists, "target") and ns.Flag(UnitIsDead, "target")
     OnLiveMob("target")
   elseif event == "NAME_PLATE_UNIT_ADDED" then
     OnLiveMob(...)
@@ -609,20 +609,20 @@ ev:SetScript("OnEvent", function(_, event, ...)
   elseif event == "QUEST_LOG_UPDATE" or event == "ZONE_CHANGED_NEW_AREA" or event == "GROUP_ROSTER_UPDATE" then
     if not Fm.poiPending then Fm.poiPending = true C_Timer.After(3, function() Fm.poiPending = false Fm.SendPOIs() end) end
   end
-end)
+end))
 for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "LOOT_OPENED", "LOOT_CLOSED", "PLAYER_XP_UPDATE",
                      "QUEST_LOG_UPDATE", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
 
 local ticker = CreateFrame("Frame")
 local acc, slow = 0, 0
-ticker:SetScript("OnUpdate", function(_, dt)
+ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
   acc, slow = acc + dt, slow + dt
   if acc < 0.2 then return end
   acc = 0
   -- smierc celu (bez combat logu)
-  if UnitExists("target") then
-    local dead = UnitIsDead("target")
-    if dead and not wasDead and not UnitIsPlayer("target") and UnitCanAttack("player", "target") then
+  if ns.Flag(UnitExists, "target") then
+    local dead = ns.Flag(UnitIsDead, "target")
+    if dead and not wasDead and not ns.Flag(UnitIsPlayer, "target") and ns.Flag(UnitCanAttack, "player", "target") then
       local okG, guid = pcall(UnitGUID, "target")
       local name = UnitName("target")
       if okG then OnKill(guid, not IsSecret(name) and name or nil) end
@@ -632,7 +632,7 @@ ticker:SetScript("OnUpdate", function(_, dt)
   UpdateMapPins()
   UpdateRouteArrow()
   if slow > 1 then slow = 0 Fm.Refresh() end
-end)
+end))
 
 table.insert(ns.onLoad, function()
   FarmDB()
@@ -644,7 +644,7 @@ table.insert(ns.onLoad, function()
     local base = ns.Loot.MobLines
     ns.Loot.MobLines = function(unit)
       local lines = base(unit) or {}
-      if UnitExists(unit) and not UnitIsPlayer(unit) then
+      if UnitExists(unit) and not ns.Flag(UnitIsPlayer, unit) then
         for _, l in ipairs(Fm.MobLine(unit) or {}) do lines[#lines + 1] = l end
       end
       return #lines > 0 and lines or nil

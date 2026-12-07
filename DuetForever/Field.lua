@@ -128,11 +128,11 @@ local seenRare = {}
 local CLASS_LABEL = { rare = "RARE", rareelite = "RARE ELITA", worldboss = "BOSS", elite = "Elita" }
 local function CheckRare(unit)
   local db = ns.DB()
-  if not db or db.rareAlert == false or not UnitExists(unit) or UnitIsPlayer(unit) then return end
+  if not db or db.rareAlert == false or not ns.Flag(UnitExists, unit) or ns.Flag(UnitIsPlayer, unit) then return end
   local okC, cls = pcall(UnitClassification, unit)
   if not okC or IsSecret(cls) or not CLASS_LABEL[cls] then return end
   if cls == "elite" and not db.eliteAlert then return end
-  if UnitIsDead(unit) then return end
+  if ns.Flag(UnitIsDead, unit) then return end
   local okG, guid = pcall(UnitGUID, unit)
   if not okG or not guid or IsSecret(guid) then return end
   local npc = select(6, strsplit("-", guid))
@@ -351,7 +351,7 @@ end
 -- Zdarzenia, odswiezanie, komendy
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(_, event, ...)
+ev:SetScript("OnEvent", ns.Safe(function(_, event, ...)
   if event == "UNIT_THREAT_SITUATION_UPDATE" then
     if ... == "player" then CheckMyAggro() end
   elseif event == "PLAYER_TARGET_CHANGED" then
@@ -368,7 +368,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
   elseif event == "SPELLS_CHANGED" then
     BuildCDNames()
   end
-end)
+end))
 for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "PLAYER_MONEY", "GROUP_ROSTER_UPDATE",
                      "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
 if ev.RegisterUnitEvent then
@@ -382,7 +382,7 @@ end
 local ticker = CreateFrame("Frame")
 local acc, furyAcc = 0, 0
 local lastFury
-ticker:SetScript("OnUpdate", function(_, dt)
+ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
   acc, furyAcc = acc + dt, furyAcc + dt
   if acc >= 0.5 then acc = 0 UpdateCDFrame() UpdatePins() end
   if furyAcc >= 5 then
@@ -391,7 +391,7 @@ ticker:SetScript("OnUpdate", function(_, dt)
     if msg and msg ~= lastFury then UIErrorsFrame:AddMessage(msg, 1, 0.82, 0) end
     lastFury = msg
   end
-end)
+end))
 
 table.insert(ns.onLoad, function()
   BuildCDNames()
