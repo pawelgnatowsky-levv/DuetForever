@@ -16,8 +16,8 @@ Pobierz `DuetForever-<wersja>-forever.zip` z [Releases](../../releases) i rozpak
 ## Wydawanie nowej wersji
 
 1. Zmień `## Version:` w `DuetForever/DuetForever.toc` i dopisz sekcję w `DuetForever/CHANGELOG.md` (`## <wersja> (data) – opis`).
-2. Commit i tag `v<wersja>` (np. `v0.2.4`), push tagu.
-3. GitHub Actions (`.github/workflows/release.yml`) zbuduje `DuetForever-<wersja>-forever.zip` i `release.json` (flavor `forever`) i opublikuje wydanie. WowUp zobaczy je automatycznie.
+2. Commit i push na `main`.
+3. GitHub Actions (`.github/workflows/release.yml`) zobaczy nową wersję, zbuduje `DuetForever-<wersja>-forever.zip` i `release.json` (flavor `forever`) i opublikuje wydanie z tagiem `v<wersja>`. WowUp pokaże aktualizację automatycznie. Push bez zmiany wersji nic nie wydaje.
 
 Lokalnie zip buduje `scripts/build-release.sh` (wynik w `dist/`).
 

@@ -1,12 +1,22 @@
 name: Release
 
+# Wydanie powstaje samo, gdy na main trafi nowa wersja w DuetForever/DuetForever.toc
+# (## Version), dla ktorej nie ma jeszcze wydania. Mozna tez uruchomic recznie.
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths:
+      - "DuetForever/**"
+      - "scripts/build-release.sh"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -18,18 +28,18 @@ jobs:
         id: build
         run: scripts/build-release.sh >> "$GITHUB_OUTPUT"
 
-      - name: Sprawdz, czy tag zgadza sie z wersja w .toc
-        run: |
-          if [ "${GITHUB_REF_NAME}" != "v${{ steps.build.outputs.version }}" ]; then
-            echo "Tag ${GITHUB_REF_NAME} != v${{ steps.build.outputs.version }} z DuetForever.toc" >&2
-            exit 1
-          fi
-
-      - name: Opublikuj wydanie
+      - name: Opublikuj wydanie (jesli tej wersji jeszcze nie ma)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ZIP: ${{ steps.build.outputs.zip }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            "${{ steps.build.outputs.zip }}" dist/release.json \
-            --title "Duet Forever ${{ steps.build.outputs.version }}" \
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Wydanie $TAG juz istnieje - nic do zrobienia."
+            exit 0
+          fi
+          gh release create "$TAG" "$ZIP" dist/release.json \
+            --target "$GITHUB_SHA" \
+            --title "Duet Forever ${VERSION}" \
             --notes-file dist/notes.md
