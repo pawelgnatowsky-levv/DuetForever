@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zbuduj zip i release.json
+        id: build
+        run: scripts/build-release.sh >> "$GITHUB_OUTPUT"
+
+      - name: Sprawdz, czy tag zgadza sie z wersja w .toc
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${{ steps.build.outputs.version }}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} != v${{ steps.build.outputs.version }} z DuetForever.toc" >&2
+            exit 1
+          fi
+
+      - name: Opublikuj wydanie
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "${{ steps.build.outputs.zip }}" dist/release.json \
+            --title "Duet Forever ${{ steps.build.outputs.version }}" \
+            --notes-file dist/notes.md

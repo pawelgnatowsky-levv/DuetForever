@@ -1,0 +1,62 @@
+# Duet Forever – changelog
+
+## 0.2.3 (2026-12-07) – poprawki po szybkim review 0.2.2
+
+- Status do partnera (ST) nie wychodzi, gdy XP albo mana sa "secret" (walka), takze przy wymuszonym wysylaniu (awans, HI). Wczesniej partner dostawal 0% XP i tracil linie "Mana w formie".
+- Status idzie tez w walce co 15 s, gdy wartosci sa czytelne, oraz 3 s po zmianie formy druida: partner szybciej widzi mane w formie kota.
+- W kolejce czeka najwyzej jeden status (nowszy zastepuje starszy), wiec zmiany formy nie opozniaja pingow.
+- Kolejka ma twardy limit 80 wiadomosci.
+- UNIT_DISPLAYPOWER rejestrowany tylko dla gracza (RegisterUnitEvent), nie dla kazdej jednostki.
+
+## 0.2.1 (2026-12-07) – tylko poprawki, bez nowych funkcji
+
+Wysylanie wiadomosci (addon chat)
+- Kolejka trzyma sie limitu serwera (10 wiadomosci na prefix, +1/s): bufor 6, potem ~1/s. 0.2.0 wysylal 5/s i gubil wiadomosci bez slowa.
+- Sprawdzany jest wynik SendAddonMessage. Przy "za szybko" albo blokadzie (AddOnMessageLockdown) wiadomosc czeka i idzie ponownie.
+- Kolejka stoi, gdy klient blokuje addon chat (C_RestrictedActions: Chat / Encounter, walka z bossem).
+- Kanal INSTANCE_CHAT tylko gdy stala LE_PARTY_CATEGORY_INSTANCE istnieje i gracz nie jest w zwyklym party.
+- Te same wiadomosci w kolejce nie dubluja sie. Przy zatorze wypadaja tylko synchronizacja i status, nigdy HI/QR/QS/QE.
+- Wiele GROUP_ROSTER_UPDATE pod rzad daje jedno HI. Odpowiedzi na HI i QR sa ograniczone do 1/10 s, ale opoznione, nie gubione.
+- Status (ST) idzie tylko po zmianie albo raz na minute zamiast co 15 s.
+- Lista questow idzie w paczkach (kilka questow w jednym QI): ~3 wiadomosci zamiast 20+.
+- Zgodnosc z partnerem na 0.2.0: do starej wersji idzie GA i po jednym questcie na QI.
+
+Odbior i walidacja
+- Wiadomosci tylko z kanalow PARTY/RAID/INSTANCE_CHAT i tylko od osoby z naszej grupy.
+- Wszystkie pola od partnera czyszczone (bez kodow |c, |T itd.), liczby sprawdzane zakresem, klasa tylko z RAID_CLASS_COLORS.
+- Naprawiony blad Lua "table index is nil" przy zlym QI/GA/GD.
+- Pingi od partnera: ten sam ping max raz na 1,5 s.
+
+Partner
+- Automatycznie wykryty partner nie jest juz zapisywany na stale (0.2.0 zapisywal pierwsza osobe z addonem dla calego konta). Na stale tylko /duet partner <Imie>. Jednorazowo przy aktualizacji zapisany partner jest czyszczony (z podpowiedzia w czacie).
+- Porownanie imion bez wielkosci liter i realmu (takze polskie litery). "/duet partner julcia" dziala.
+- Dane partnera (mana, poziom, questy) czyszczone, gdy wyjdzie z grupy albo zmieni sie partner.
+- W raidzie nie zgadujemy partnera po "party1".
+
+Wspolne cele
+- Usuniety cel nie wraca po synchronizacji od partnera, ktory byl offline (znacznik usuniecia przez 30 dni).
+- Synchronizacja (nowe GS) laczy stan: "zrobione" wygrywa. Jawne zmiany dalej przez GA. 0.2.0 potrafil zamienic stany miejscami.
+- Cele synchronizowane po poznaniu wersji partnera (w odpowiedzi na HI).
+- Teksty przycinane bez rozcinania polskich liter (UTF-8).
+
+/duet questy
+- QR idzie na poczatek kolejki. Po 45 s komunikat, ze partner jeszcze nie odpowiedzial; spozniona odpowiedz (do 3 min) i tak sie pokaze.
+
+Wydajnosc
+- UNIT_AURA tylko dla gracza i partnera; zdarzenia oznaczaja "do odswiezenia", okno rysuje sie max 5x/s (i co 1 s).
+- Lista questow liczona raz i trzymana do QUEST_LOG_UPDATE (0.2.0 skanowal ja co sekunde i przy kazdej aurze).
+- Ukryte okno nic nie liczy poza alarmem seala.
+
+Okno i przycisk blessingu
+- Przycisk blessingu wiaze czlonka grupy z jego tokenem (party1...), wiec w walce nie rzuca blessingu na zlego gracza po zmianie celu. Dla obcego celu w walce etykieta "(walka)" i podpowiedz w tooltipie.
+- Przycisk tworzony po walce, jesli /reload byl w walce (bez ADDON_ACTION_BLOCKED).
+- Mana druida pokazywana tylko w trybie duet; okno i przycisk nie wyjada poza ekran.
+- XP/h: pierwszy odczyt przy wejsciu do swiata, odczyty 0/0 ignorowane (zawyzone XP/h po zalogowaniu).
+- Wartosci "secret" (imie, GUID, online) sprawdzane przed porownaniem.
+- Nazwy czarow odswiezane po SPELLS_CHANGED.
+
+Paczka
+- Usuniety przypadkowy plik luac.out. Wersja 0.2.1 w TOC i w kodzie.
+
+## 0.2.2
+- Druid: osobny pasek many widoczny w formie kota i niedzwiedzia (pod ramka postaci, Shift + przeciagnij, aby przesunac). Wlacz/wylacz: /duet kotmana [on/off].
