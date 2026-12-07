@@ -1,5 +1,27 @@
 # Duet Forever – changelog
 
+## 0.3.3 (2026-12-07) – nawigacja w lochach 35-50 dla tanka (nowy plik Dungeon.lua)
+- Gra nie podaje pozycji w lochach, wiec etap trasy ustalany jest z zabitych bossow (ENCOUNTER_END, BOSS_KILL, smierc celu), nazwy podstrefy i przyciskow Dalej/Wstecz.
+- Gotowe trasy z wskazowkami: Scarlet Monastery (Library, Armory, Cathedral, Graveyard: /duet loch skrzydlo), Razorfen Downs, Uldaman, Zul'Farrak, Maraudon, Sunken Temple.
+- Nowe lochy Forever (Drowned City, Krol'dok Stronghold, Alcaz Island Prison) i kazdy inny bez trasy: addon nagrywa trase przy pierwszym przejsciu (bossowie + podstrefy) i prowadzi po niej nastepnym razem.
+- Krok i notatki (/duet loch notatka) synchronizuja sie z partnerem (DS, DN).
+- Test: tests/dungeon.lua.
+
+## 0.3.2 (2026-12-07) – respawn, oplacalnosc, trasa questow, poprawka przyciskow (nowy plik Farm.lua)
+- Respawn obozow: zabicia (cel, loot) zapisywane jako obozy; odliczanie na mapie swiata, minimapie i w panelu /duet farma. Czas respawnu uczy sie z obserwacji (mediana), synchronizowany z partnerem (KL, RS). Domyslnie 5 min.
+- Oplacalnosc mobow: XP/min i zloto/min (pieniadze + wartosc lootu: vendor albo AH) na typ moba; w tooltipie moba i w zakladce "Farma".
+- Trasa questow: cele questow z mapy (twoje i partnera, QP), kolejnosc "najblizszy nastepny", zakladka "Trasa" i zolta strzalka (/duet trasa).
+- Poprawka: przyciski pingow maja szerokosc liczona z napisu (nic nie wychodzi poza ramke), tooltip z opisem i potwierdzenie "Wyslano do ..."; ostrzezenie, gdy partner nie ma addonu.
+- Test: tests/farm.lua.
+
+## 0.3.1 (2026-12-07) – tank, rare'y, cooldowny, zloto, ziola (nowy plik Field.lua)
+- Tank: kazde z was wykrywa aggro na sobie i wysyla AG; paladyn dostaje alarm "Mob bije: Julcia!". Przypomnienie o Righteous Fury w lochach (i wszedzie z /duet tank on).
+- Rare/elita: alarm z dzwiekiem u obojga i pinezka na mapie swiata (plus waypoint w TomTom, jesli jest). Elity opcjonalnie: /duet rare elity.
+- Wspolne cooldowny: ikony waznych CD partnera pod panelem (Levv: Lay on Hands, Divine Shield, BoP, Divine Intervention, Hammer of Justice; Julcia: Innervate, Rebirth, Dash, Barkskin, Frenzied Regeneration).
+- Zloto duetu pod panelem, /duet zloto: co wystawic na AH, ile za szare, razem w duecie.
+- Ziola i rudy: najechanie myszka na wezel wysyla pinezke partnerowi (na 15 min).
+- Test: tests/field.lua.
+
 ## 0.3.0 (2026-12-07) – loot, profesje, dropy na mobach (nowy plik Loot.lua)
 - Tooltip przedmiotu: czy to upgrade dla Ciebie czy dla partnera i kto roluje (wagi: ret paladyn / feral druid, porownanie z zalozonym ekwipunkiem; partner wysyla swoj ekwipunek przez EQ).
 - Materialy: cloth (Linen–Runecloth, Felcloth) dla Tailoringu i materialy do Enchantingu oznaczone "Potrzebne: Julcia (...)". Profesje wykrywane automatycznie i wysylane partnerowi (PR). Wlasna lista: /duet material [link].

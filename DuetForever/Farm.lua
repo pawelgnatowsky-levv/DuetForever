@@ -1,0 +1,675 @@
+-- Duet Forever: respawn timer obozow, oplacalnosc mobow (XP/min, zloto/min), trasa questow obojga
+-- Bez combat logu (w Forever ograniczony): zabicia widzimy z celu, lootu i nameplate'ow.
+local _, ns = ...
+if not ns or not ns.handlers then return end
+
+local Fm = {}
+ns.Farm = Fm
+local Print, IsSecret, Enqueue = ns.Print, ns.IsSecret, ns.Enqueue
+local function Now() return GetTime() end
+
+local DEFAULT_RESPAWN = 300 -- typowy respawn w otwartym swiecie (5 min), dopoki nie nauczymy sie lepszego
+local CAMP_RADIUS = 45      -- jardy: zabicia tego samego moba blizej niz tyle = jeden oboz
+
+---------------------------------------------------------------------------
+-- Pomocnicze: pozycja, odleglosc, npcID
+---------------------------------------------------------------------------
+local function MyPos()
+  local map = ns.MyMap()
+  if not map then return nil end
+  local x, y = ns.MapPos(map, "player")
+  if not x then return nil end
+  return map, x, y
+end
+
+local sizeCache = {}
+local function MapSize(map)
+  if sizeCache[map] then return sizeCache[map][1], sizeCache[map][2] end
+  local w, h = 1000, 1000
+  if C_Map and C_Map.GetMapWorldSize then
+    local ok, mw, mh = pcall(C_Map.GetMapWorldSize, map)
+    if ok and mw and mw > 0 then w, h = mw, mh end
+  end
+  sizeCache[map] = { w, h }
+  return w, h
+end
+
+local function Yards(map, x1, y1, x2, y2)
+  local w, h = MapSize(map)
+  local dx, dy = (x2 - x1) * w, (y2 - y1) * h
+  return math.sqrt(dx * dx + dy * dy), dx, dy
+end
+
+local function NpcID(guid)
+  if not guid or IsSecret(guid) then return nil end
+  local kind, _, _, _, _, id = strsplit("-", guid)
+  if kind ~= "Creature" then return nil end
+  return tonumber(id)
+end
+
+local function Money(c)
+  c = math.floor((c or 0) + 0.5)
+  if GetCoinTextureString then return GetCoinTextureString(c) end
+  return string.format("%dg %ds %dc", math.floor(c / 10000), math.floor(c / 100) % 100, c % 100)
+end
+
+local function Clock(s)
+  s = math.max(0, math.floor(s + 0.5))
+  return string.format("%d:%02d", math.floor(s / 60), s % 60)
+end
+
+---------------------------------------------------------------------------
+-- Dane (DB.farm = statystyki mobow, DB.camps = obozy z ostatnimi zabiciami)
+---------------------------------------------------------------------------
+local function FarmDB()
+  local db = ns.DB()
+  if not db then return nil end
+  db.farm = db.farm or {}
+  db.camps = db.camps or {}
+  return db
+end
+
+local function NpcStats(npc, name)
+  local db = FarmDB()
+  local s = db.farm[npc]
+  if not s then
+    s = { name = name, kills = 0, xp = 0, copper = 0, value = 0, time = 0, samples = {} }
+    db.farm[npc] = s
+  end
+  if name and not IsSecret(name) then s.name = name end
+  return s
+end
+
+local function RespawnFor(npc)
+  local db = FarmDB()
+  local s = db and db.farm[npc]
+  if not s or #s.samples == 0 then return DEFAULT_RESPAWN, false end
+  local t = {}
+  for i, v in ipairs(s.samples) do t[i] = v end
+  table.sort(t)
+  return t[math.ceil(#t / 2)], true -- mediana
+end
+
+---------------------------------------------------------------------------
+-- Obozy: zabicie -> najblizszy oboz tego moba albo nowy
+---------------------------------------------------------------------------
+local function CampFor(npc, map, x, y, create)
+  local db = FarmDB()
+  local best, bestD
+  for _, c in ipairs(db.camps) do
+    if c.npc == npc and c.map == map then
+      local d = Yards(map, c.x, c.y, x, y)
+      if d < CAMP_RADIUS and (not bestD or d < bestD) then best, bestD = c, d end
+    end
+  end
+  if not best and create then
+    best = { npc = npc, map = map, x = x, y = y, n = 0, lastKill = 0 }
+    table.insert(db.camps, best)
+    while #db.camps > 60 do table.remove(db.camps, 1) end
+  end
+  return best
+end
+
+-- czas w sesji (GetTime) nie przezywa /reload: zapisujemy znacznik time() obok
+local function RecordCampKill(npc, map, x, y, from)
+  local c = CampFor(npc, map, x, y, true)
+  c.n = c.n + 1
+  c.x, c.y = (c.x * 3 + x) / 4, (c.y * 3 + y) / 4 -- srodek obozu dryfuje do zabic
+  c.lastKill = time()
+  c.by = from
+end
+
+local function CampLeft(c)
+  local resp = RespawnFor(c.npc)
+  return c.lastKill + resp - time()
+end
+
+---------------------------------------------------------------------------
+-- Zabicia: cel umiera albo loot z ciala
+---------------------------------------------------------------------------
+local counted = {}         -- guid -> true (nie liczymy dwa razy)
+local lastKill             -- { npc, at } do przypisania XP i pieniedzy
+local lastKillAt = 0
+
+local function OnKill(guid, name)
+  local npc = NpcID(guid)
+  if not npc or counted[guid] then return end
+  counted[guid] = true
+  local s = NpcStats(npc, name)
+  s.kills = s.kills + 1
+  local dt = lastKillAt > 0 and math.min(Now() - lastKillAt, 120) or 30
+  s.time = s.time + dt
+  lastKillAt = Now()
+  lastKill = { npc = npc, at = Now() }
+  local map, x, y = MyPos()
+  if map then
+    RecordCampKill(npc, map, x, y, ns.myName)
+    if IsInGroup() then Enqueue(string.format("KL^%d^%d^%.4f^%.4f", npc, map, x, y)) end
+  end
+end
+
+ns.handlers.KL = function(a, from)
+  local npc, map, x, y = ns.NumIn(a[2], 1, 1e8), ns.NumIn(a[3], 1, 1e6), ns.NumIn(a[4], 0, 1), ns.NumIn(a[5], 0, 1)
+  if npc and map and x and y then RecordCampKill(npc, map, x, y, from) end
+end
+
+-- nauka respawnu: zywy mob tego samego typu pojawia sie w obozie po zabiciu
+local function OnLiveMob(unit)
+  if not UnitExists(unit) or UnitIsDead(unit) or UnitIsPlayer(unit) then return end
+  local okG, guid = pcall(UnitGUID, unit)
+  if not okG then return end
+  local npc = NpcID(guid)
+  if not npc or counted[guid] then return end
+  local map, x, y = MyPos()
+  if not map then return end
+  local c = CampFor(npc, map, x, y, false)
+  if not c or c.lastKill == 0 then return end
+  local since = time() - c.lastKill
+  if since < 45 or since > 1800 then return end
+  local s = NpcStats(npc)
+  table.insert(s.samples, since)
+  while #s.samples > 9 do table.remove(s.samples, 1) end
+  c.lastKill = 0 -- oboz "wrocil"
+  if IsInGroup() then Enqueue("RS^" .. npc .. "^" .. since) end
+end
+
+ns.handlers.RS = function(a)
+  local npc, sec = ns.NumIn(a[2], 1, 1e8), ns.NumIn(a[3], 45, 1800)
+  if not npc or not sec then return end
+  local s = NpcStats(npc)
+  table.insert(s.samples, sec)
+  while #s.samples > 9 do table.remove(s.samples, 1) end
+end
+
+---------------------------------------------------------------------------
+-- XP i lup: przypisanie do ostatniego zabicia
+---------------------------------------------------------------------------
+local lastXP, lastXPMax
+local function OnXP()
+  local xp, mx = ns.Num(UnitXP("player")), ns.Num(UnitXPMax("player"))
+  if not xp or not mx then return end
+  if lastXP and lastKill and Now() - lastKill.at < 3 then
+    local gain = xp - lastXP
+    if gain < 0 then gain = (lastXPMax or 0) - lastXP + xp end
+    if gain > 0 and gain < 100000 then local s = NpcStats(lastKill.npc) s.xp = s.xp + gain end
+  end
+  lastXP, lastXPMax = xp, mx
+end
+
+local lootMoney, lootNpc
+local function OnLootOpened()
+  lootMoney = GetMoney and GetMoney() or nil
+  lootNpc = nil
+  if not GetNumLootItems then return end
+  local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  for slot = 1, GetNumLootItems() do
+    local src = { GetLootSourceInfo and GetLootSourceInfo(slot) }
+    local guid = src[1]
+    local npc = NpcID(guid)
+    if npc then
+      lootNpc = lootNpc or npc
+      if not counted[guid] then OnKill(guid) end
+      local link = GetLootSlotLink and GetLootSlotLink(slot)
+      if link and getInfo then
+        local sell = select(11, getInfo(link)) or 0
+        local ah
+        local api = Auctionator and Auctionator.API and Auctionator.API.v1
+        if api then local ok, p = pcall(api.GetAuctionPriceByItemLink, "DuetForever", link) if ok and type(p) == "number" then ah = p end end
+        local qty = tonumber(src[2]) or 1
+        local s = NpcStats(npc)
+        s.value = s.value + math.max(sell, ah or 0) * qty
+      end
+    end
+  end
+end
+local function OnLootClosed()
+  if lootMoney and lootNpc and GetMoney then
+    local gain = GetMoney() - lootMoney
+    if gain > 0 then local s = NpcStats(lootNpc) s.copper = s.copper + gain end
+  end
+  lootMoney, lootNpc = nil, nil
+end
+
+---------------------------------------------------------------------------
+-- Oplacalnosc
+---------------------------------------------------------------------------
+function Fm.Rates(npc)
+  local db = FarmDB()
+  local s = db and db.farm[npc]
+  if not s or s.kills < 1 or s.time <= 0 then return nil end
+  local mins = s.time / 60
+  return { xpMin = s.xp / mins, goldMin = (s.copper + s.value) / mins, kills = s.kills, name = s.name }
+end
+
+-- linia do tooltipa moba (dopisywana przez Loot.lua, jesli jest)
+function Fm.MobLine(unit)
+  local okG, guid = pcall(UnitGUID, unit)
+  local npc = okG and NpcID(guid)
+  if not npc then return nil end
+  local r = Fm.Rates(npc)
+  local lines = {}
+  if r then lines[#lines + 1] = string.format("Oplacalnosc: %d XP/min, %s/min (%d zabitych)", r.xpMin, Money(r.goldMin), r.kills) end
+  local resp, learned = RespawnFor(npc)
+  lines[#lines + 1] = "Respawn: " .. Clock(resp) .. (learned and "" or " (szacunek)")
+  return lines
+end
+
+---------------------------------------------------------------------------
+-- Trasa questow: cele z mapy obojga, kolejnosc "najblizszy nastepny"
+---------------------------------------------------------------------------
+local partnerPOI = {} -- { {id, x, y, map} }
+local function MyQuestPOIs(map)
+  local list = {}
+  if not (C_QuestLog and C_QuestLog.GetQuestsOnMap) then return list end
+  local ok, quests = pcall(C_QuestLog.GetQuestsOnMap, map)
+  if not ok or type(quests) ~= "table" then return list end
+  for _, q in ipairs(quests) do
+    if q.questID and q.x and q.y and not IsSecret(q.x) then
+      list[#list + 1] = { id = q.questID, x = q.x, y = q.y, map = map, who = "ty" }
+    end
+  end
+  return list
+end
+
+function Fm.SendPOIs()
+  local map = ns.MyMap()
+  if not map or not IsInGroup() then return end
+  local parts = {}
+  for _, p in ipairs(MyQuestPOIs(map)) do parts[#parts + 1] = string.format("%d:%.3f:%.3f", p.id, p.x, p.y) end
+  -- max ~20 celow w jednej wiadomosci (250 bajtow)
+  local msg = "QP^" .. map .. "^" .. table.concat(parts, ",", 1, math.min(#parts, 18))
+  Enqueue(msg)
+end
+ns.handlers.QP = function(a)
+  local map = ns.NumIn(a[2], 1, 1e6)
+  partnerPOI = {}
+  if not map then return end
+  for id, x, y in tostring(a[3] or ""):gmatch("(%d+):([%d%.]+):([%d%.]+)") do
+    partnerPOI[#partnerPOI + 1] = { id = tonumber(id), x = tonumber(x), y = tonumber(y), map = map, who = "partner" }
+  end
+end
+
+local function QuestTitle(id)
+  local f = C_QuestLog and C_QuestLog.GetTitleForQuestID
+  local t = f and f(id)
+  return t or ("Quest " .. id)
+end
+
+function Fm.Route()
+  local map, px, py = MyPos()
+  if not map then return {} end
+  local pts, seen = {}, {}
+  for _, p in ipairs(MyQuestPOIs(map)) do seen[p.id] = true pts[#pts + 1] = p end
+  for _, p in ipairs(partnerPOI) do
+    if p.map == map then
+      if seen[p.id] then for _, q in ipairs(pts) do if q.id == p.id then q.who = "oboje" end end
+      else pts[#pts + 1] = p end
+    end
+  end
+  -- najblizszy nastepny od pozycji gracza
+  local route, cx, cy = {}, px, py
+  while #pts > 0 do
+    local bi, bd
+    for i, p in ipairs(pts) do
+      local d = Yards(map, cx, cy, p.x, p.y)
+      if not bd or d < bd then bi, bd = i, d end
+    end
+    local p = table.remove(pts, bi)
+    p.dist = bd
+    route[#route + 1] = p
+    cx, cy = p.x, p.y
+  end
+  return route, map, px, py
+end
+
+---------------------------------------------------------------------------
+-- Wyglad: panel "Farma" (oboz + oplacalnosc + trasa), styl jak panel Duet
+---------------------------------------------------------------------------
+local GOLD = { 1, 0.82, 0.2 }
+local panel
+local function Row(parent, i)
+  local r = CreateFrame("Frame", nil, parent)
+  r:SetHeight(18)
+  r:SetPoint("TOPLEFT", 8, -46 - (i - 1) * 20)
+  r:SetPoint("RIGHT", -8, 0)
+  r.bar = CreateFrame("StatusBar", nil, r)
+  r.bar:SetAllPoints()
+  r.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  r.bar:SetMinMaxValues(0, 1)
+  local bg = r.bar:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0, 0, 0, 0.5)
+  r.left = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.left:SetPoint("LEFT", 4, 0)
+  r.right = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  r.right:SetPoint("RIGHT", -4, 0)
+  r.left:SetPoint("RIGHT", r.right, "LEFT", -4, 0)
+  r.left:SetJustifyH("LEFT")
+  return r
+end
+
+local function CreatePanel()
+  panel = CreateFrame("Frame", "DuetFarmPanel", UIParent, "BackdropTemplate")
+  panel:SetSize(260, 230)
+  local cdb = ns.CDB()
+  if cdb.farmPos then panel:SetPoint(cdb.farmPos[1], UIParent, cdb.farmPos[2], cdb.farmPos[3], cdb.farmPos[4])
+  else panel:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60) end
+  panel:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                      tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+  panel:SetBackdropColor(0.03, 0.03, 0.05, 0.85)
+  panel:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.8)
+  panel:SetMovable(true)
+  panel:EnableMouse(true)
+  panel:RegisterForDrag("LeftButton")
+  panel:SetScript("OnDragStart", panel.StartMoving)
+  panel:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local p, _, rel, x, y = self:GetPoint()
+    ns.CDB().farmPos = { p, rel, x, y }
+  end)
+  panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  panel.title:SetPoint("TOPLEFT", 10, -8)
+  panel.tabs = {}
+  local names = { { "Obozy", "camps" }, { "Farma", "farm" }, { "Trasa", "route" } }
+  for i, t in ipairs(names) do
+    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    b:SetSize(52, 16)
+    b:SetPoint("TOPRIGHT", -8 - (3 - i) * 54, -26)
+    b:SetText(t[1])
+    b:GetFontString():SetFontObject("GameFontHighlightSmall")
+    b:SetScript("OnClick", function() ns.CDB().farmTab = t[2] Fm.Refresh() end)
+    panel.tabs[i] = b
+  end
+  panel.rows = {}
+  for i = 1, 10 do panel.rows[i] = Row(panel, i) end
+  panel.foot = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  panel.foot:SetPoint("BOTTOMLEFT", 10, 8)
+  panel:SetShown(cdb.farmShown == true)
+end
+
+local function SetRow(r, left, right, frac, cr, cg, cb)
+  r.left:SetText(left)
+  r.right:SetText(right or "")
+  r.bar:SetValue(frac or 0)
+  r.bar:SetStatusBarColor(cr or GOLD[1], cg or GOLD[2], cb or GOLD[3], 0.55)
+  r:Show()
+end
+
+local function FillCamps()
+  local db = FarmDB()
+  local map, px, py = MyPos()
+  local list = {}
+  for _, c in ipairs(db.camps) do
+    if c.map == map and c.lastKill > 0 then
+      local d = px and Yards(map, px, py, c.x, c.y) or 0
+      if d < 400 then list[#list + 1] = { c = c, d = d, left = CampLeft(c) } end
+    end
+  end
+  table.sort(list, function(a, b) return a.left < b.left end)
+  local n = 0
+  for _, e in ipairs(list) do
+    if n >= #panel.rows then break end
+    n = n + 1
+    local s = db.farm[e.c.npc]
+    local resp = RespawnFor(e.c.npc)
+    local name = (s and s.name) or ("#" .. e.c.npc)
+    if e.left <= 0 then
+      SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd|r", e.d), "|cff40ff40wrocil|r", 1, 0.2, 0.9, 0.2)
+    else
+      local frac = 1 - e.left / resp
+      local cr, cg, cb = GOLD[1], GOLD[2], GOLD[3]
+      if e.left < 30 then cr, cg, cb = 0.3, 1, 0.3 end
+      SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd x%d|r", e.d, e.c.n), Clock(e.left), frac, cr, cg, cb)
+    end
+  end
+  panel.foot:SetText(n == 0 and "Zabij cos, a tu pojawi sie odliczanie respawnu" or "Zielony = zaraz wraca. Czas uczy sie z waszych zabic.")
+  return n
+end
+
+local function FillFarm()
+  local db = FarmDB()
+  local list, maxXP = {}, 1
+  for npc, s in pairs(db.farm) do
+    local r = Fm.Rates(npc)
+    if r and r.kills >= 3 then list[#list + 1] = r if r.xpMin > maxXP then maxXP = r.xpMin end end
+  end
+  table.sort(list, function(a, b) return a.xpMin > b.xpMin end)
+  local n = 0
+  for _, r in ipairs(list) do
+    if n >= #panel.rows then break end
+    n = n + 1
+    SetRow(panel.rows[n], (r.name or "?") .. string.format(" |cff888888x%d|r", r.kills),
+      string.format("%d XP/min  %s", r.xpMin, Money(r.goldMin)), r.xpMin / maxXP)
+  end
+  panel.foot:SetText(n == 0 and "Potrzeba min. 3 zabic danego moba" or "Pasek = XP/min wzgledem najlepszego. Zloto z lootu + ceny.")
+  return n
+end
+
+local nextTarget
+local function FillRoute()
+  local route = Fm.Route()
+  local n = 0
+  nextTarget = route[1]
+  for _, p in ipairs(route) do
+    if n >= #panel.rows then break end
+    n = n + 1
+    local who = p.who == "oboje" and "|cff40ff40oboje|r" or (p.who == "partner" and ("|cffff7d0a" .. ns.PartnerName() .. "|r") or "ty")
+    SetRow(panel.rows[n], n .. ". " .. QuestTitle(p.id), string.format("%dyd %s", p.dist or 0, who), n == 1 and 1 or 0, 0.3, 0.7, 1)
+  end
+  panel.foot:SetText(n == 0 and "Brak celow questow na tej mapie" or "Kolejnosc: zawsze najblizszy nastepny cel")
+  return n
+end
+
+function Fm.Refresh()
+  if not panel or not panel:IsShown() then return end
+  for _, r in ipairs(panel.rows) do r:Hide() end
+  local tab = ns.CDB().farmTab or "camps"
+  local titles = { camps = "Respawn obozow", farm = "Oplacalnosc mobow", route = "Trasa questow" }
+  panel.title:SetText("|cffffd100" .. titles[tab] .. "|r")
+  local n
+  if tab == "farm" then n = FillFarm() elseif tab == "route" then n = FillRoute() else n = FillCamps() end
+  panel:SetHeight(76 + math.max(n, 1) * 20)
+end
+
+---------------------------------------------------------------------------
+-- Znaczniki obozow z odliczaniem na mapie swiata i minimapie
+---------------------------------------------------------------------------
+local mapPins, miniPins = {}, {}
+local function Pin(pool, i, parent, size)
+  if pool[i] then return pool[i] end
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(size, size)
+  f.ring = f:CreateTexture(nil, "BACKGROUND")
+  f.ring:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+  f.ring:SetAllPoints()
+  f.ring:SetVertexColor(0, 0, 0, 0.7)
+  f.dot = f:CreateTexture(nil, "ARTWORK")
+  f.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+  f.dot:SetPoint("TOPLEFT", 2, -2)
+  f.dot:SetPoint("BOTTOMRIGHT", -2, 2)
+  f.text = f:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+  f.text:SetPoint("TOP", f, "BOTTOM", 0, -1)
+  pool[i] = f
+  return f
+end
+
+local function PinStyle(f, left)
+  if left <= 0 then f.dot:SetVertexColor(0.2, 0.9, 0.2) f.text:SetText("")
+  elseif left < 30 then f.dot:SetVertexColor(0.3, 1, 0.3) f.text:SetText(Clock(left))
+  else f.dot:SetVertexColor(GOLD[1], GOLD[2], GOLD[3]) f.text:SetText(Clock(left)) end
+end
+
+local MINIMAP_RADIUS = { [0] = 233.3, 200, 166.7, 133.3, 100, 66.7 }
+local function UpdateMapPins()
+  local db = FarmDB()
+  if not db then return end
+  local cdb = ns.CDB()
+  local on = cdb.campPins ~= false
+  -- mapa swiata
+  local used = 0
+  if on and WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame.GetCanvas then
+    local mapID = WorldMapFrame:GetMapID()
+    local canvas = WorldMapFrame:GetCanvas()
+    local sc = (WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.GetCanvasScale and WorldMapFrame.ScrollContainer:GetCanvasScale()) or 1
+    for _, c in ipairs(db.camps) do
+      local left = CampLeft(c)
+      if c.map == mapID and c.lastKill > 0 and left > -120 then
+        used = used + 1
+        local f = Pin(mapPins, used, canvas, 16)
+        f:SetScale(1 / sc)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", canvas, "TOPLEFT", c.x * canvas:GetWidth() * sc, -c.y * canvas:GetHeight() * sc)
+        PinStyle(f, left)
+        f:Show()
+      end
+    end
+  end
+  for i = used + 1, #mapPins do mapPins[i]:Hide() end
+  -- minimapa
+  used = 0
+  local map, px, py = MyPos()
+  if on and Minimap and map then
+    local radius = MINIMAP_RADIUS[Minimap:GetZoom() or 0] or 233.3
+    local half = Minimap:GetWidth() / 2
+    local rotate = GetCVar and GetCVar("rotateMinimap") == "1"
+    local facing = rotate and GetPlayerFacing and GetPlayerFacing() or 0
+    if IsSecret(facing) or not facing then facing = 0 end
+    for _, c in ipairs(db.camps) do
+      local left = CampLeft(c)
+      if c.map == map and c.lastKill > 0 and left > -120 then
+        local d, dx, dy = Yards(map, px, py, c.x, c.y)
+        if d < radius * 0.95 then
+          used = used + 1
+          local f = Pin(miniPins, used, Minimap, 12)
+          local mx, my = dx, -dy
+          if rotate then
+            local cs, sn = math.cos(facing), math.sin(facing)
+            mx, my = dx * cs + (-dy) * sn, -dx * sn + (-dy) * cs -- obrot o -facing: kierunek patrzenia do gory
+          end
+          f:ClearAllPoints()
+          f:SetPoint("CENTER", Minimap, "CENTER", mx / radius * half, my / radius * half)
+          PinStyle(f, left)
+          f:Show()
+        end
+      end
+    end
+  end
+  for i = used + 1, #miniPins do miniPins[i]:Hide() end
+end
+
+---------------------------------------------------------------------------
+-- Strzalka do nastepnego celu trasy (zolta, pod strzalka partnera)
+---------------------------------------------------------------------------
+local routeArrow
+local function UpdateRouteArrow()
+  local cdb = ns.CDB()
+  if not routeArrow then return end
+  if not cdb.routeArrow or not nextTarget then routeArrow:Hide() return end
+  local map, px, py = MyPos()
+  if not map or nextTarget.map ~= map then routeArrow:Hide() return end
+  local d, dx, dy = Yards(map, px, py, nextTarget.x, nextTarget.y)
+  local facing = GetPlayerFacing and GetPlayerFacing()
+  if not facing or IsSecret(facing) then facing = 0 end
+  routeArrow.arrow:SetRotation(math.atan2(-dx, -dy) - facing)
+  routeArrow.text:SetText(string.format("%s  %dyd", QuestTitle(nextTarget.id), d))
+  routeArrow:Show()
+end
+
+local function CreateRouteArrow()
+  routeArrow = CreateFrame("Frame", "DuetRouteArrow", UIParent)
+  routeArrow:SetSize(40, 50)
+  routeArrow:SetPoint("TOP", UIParent, "TOP", 0, -235)
+  routeArrow.arrow = routeArrow:CreateTexture(nil, "ARTWORK")
+  routeArrow.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
+  routeArrow.arrow:SetVertexColor(1, 0.82, 0.2)
+  routeArrow.arrow:SetSize(36, 36)
+  routeArrow.arrow:SetPoint("TOP")
+  routeArrow.text = routeArrow:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  routeArrow.text:SetPoint("TOP", routeArrow.arrow, "BOTTOM", 0, 2)
+  routeArrow:Hide()
+end
+
+---------------------------------------------------------------------------
+-- Zdarzenia
+---------------------------------------------------------------------------
+local wasDead
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(_, event, ...)
+  if event == "PLAYER_TARGET_CHANGED" then
+    wasDead = UnitExists("target") and UnitIsDead("target")
+    OnLiveMob("target")
+  elseif event == "NAME_PLATE_UNIT_ADDED" then
+    OnLiveMob(...)
+  elseif event == "LOOT_OPENED" then
+    pcall(OnLootOpened)
+  elseif event == "LOOT_CLOSED" then
+    pcall(OnLootClosed)
+  elseif event == "PLAYER_XP_UPDATE" then
+    OnXP()
+  elseif event == "QUEST_LOG_UPDATE" or event == "ZONE_CHANGED_NEW_AREA" or event == "GROUP_ROSTER_UPDATE" then
+    if not Fm.poiPending then Fm.poiPending = true C_Timer.After(3, function() Fm.poiPending = false Fm.SendPOIs() end) end
+  end
+end)
+for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "LOOT_OPENED", "LOOT_CLOSED", "PLAYER_XP_UPDATE",
+                     "QUEST_LOG_UPDATE", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE" }) do pcall(ev.RegisterEvent, ev, e) end
+
+local ticker = CreateFrame("Frame")
+local acc, slow = 0, 0
+ticker:SetScript("OnUpdate", function(_, dt)
+  acc, slow = acc + dt, slow + dt
+  if acc < 0.2 then return end
+  acc = 0
+  -- smierc celu (bez combat logu)
+  if UnitExists("target") then
+    local dead = UnitIsDead("target")
+    if dead and not wasDead and not UnitIsPlayer("target") and UnitCanAttack("player", "target") then
+      local okG, guid = pcall(UnitGUID, "target")
+      local name = UnitName("target")
+      if okG then OnKill(guid, not IsSecret(name) and name or nil) end
+    end
+    wasDead = dead
+  end
+  UpdateMapPins()
+  UpdateRouteArrow()
+  if slow > 1 then slow = 0 Fm.Refresh() end
+end)
+
+table.insert(ns.onLoad, function()
+  FarmDB()
+  OnXP()
+  CreatePanel()
+  CreateRouteArrow()
+  -- dopisz oplacalnosc i respawn do tooltipa moba (Loot.lua)
+  if ns.Loot and ns.Loot.MobLines then
+    local base = ns.Loot.MobLines
+    ns.Loot.MobLines = function(unit)
+      local lines = base(unit) or {}
+      if UnitExists(unit) and not UnitIsPlayer(unit) then
+        for _, l in ipairs(Fm.MobLine(unit) or {}) do lines[#lines + 1] = l end
+      end
+      return #lines > 0 and lines or nil
+    end
+  end
+end)
+
+ns.slash.farma = function(rest)
+  local cdb = ns.CDB()
+  rest = rest:lower()
+  if rest == "obozy" or rest == "respawn" then cdb.farmTab = "camps" cdb.farmShown = true
+  elseif rest == "zysk" or rest == "oplacalnosc" then cdb.farmTab = "farm" cdb.farmShown = true
+  elseif rest == "trasa" then cdb.farmTab = "route" cdb.farmShown = true
+  elseif rest == "piny" then cdb.campPins = cdb.campPins == false Print("Znaczniki obozow na mapie: " .. (cdb.campPins ~= false and "wlaczone" or "wylaczone")) return
+  elseif rest == "reset" then local db = FarmDB() db.farm, db.camps = {}, {} Print("Dane farmy wyczyszczone") return
+  else cdb.farmShown = not cdb.farmShown end
+  panel:SetShown(cdb.farmShown)
+  Fm.Refresh()
+end
+ns.slash.trasa = function(rest)
+  local cdb = ns.CDB()
+  if rest == "off" then cdb.routeArrow = false else cdb.routeArrow = true cdb.farmTab = "route" cdb.farmShown = true panel:Show() end
+  Print("Strzalka do nastepnego celu questa: " .. (cdb.routeArrow and "wlaczona" or "wylaczona"))
+  Fm.SendPOIs()
+  Fm.Refresh()
+end
+table.insert(ns.help, "/duet farma [obozy/zysk/trasa/piny/reset] - respawn obozow, oplacalnosc mobow, trasa questow")
+table.insert(ns.help, "/duet trasa [off] - strzalka do najblizszego celu questa (twoich i partnera)")

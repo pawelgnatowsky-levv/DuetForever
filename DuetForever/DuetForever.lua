@@ -7,7 +7,7 @@ local ADDON, ns = ...
 ns = ns or {}
 ns.handlers, ns.slash, ns.help, ns.onLoad = {}, {}, {}, {}
 local PREFIX = "DuetFvr"
-local VERSION = "0.3.0"
+local VERSION = "0.3.3"
 
 local DB                       -- SavedVariables (konto)
 local CDB                      -- SavedVariablesPerCharacter (profil postaci)
@@ -284,9 +284,21 @@ local function ShowPing(from, kind)
   BigText(from .. ": " .. txt)
   Sound()
 end
+local lastPingFeedback = 0
 local function Ping(kind)
   if not PINGS[kind] then Print("Nieznany ping. Dostepne: czekaj, gotowe, mana, chodz, pull, innervate, sos") return end
-  if IsInGroup() then Send("PG", kind) else ShowPing("(test) " .. myName, kind) end
+  if not IsInGroup() then
+    ShowPing("(test, brak party) " .. myName, kind)
+    return
+  end
+  Send("PG", kind)
+  -- informacja zwrotna u nadawcy
+  local who = (P.name or DB.partner or "partner")
+  UIErrorsFrame:AddMessage("Wyslano do " .. who .. ": " .. PINGS[kind], 0.4, 0.8, 1)
+  if not P.version and GetTime() - lastPingFeedback > 20 then
+    lastPingFeedback = GetTime()
+    Print("|cffff8800" .. who .. " nie odpowiada z Duet Forever. Ping dojdzie tylko, jesli ma zainstalowany i wlaczony addon (i jestescie w party).|r")
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -754,15 +766,28 @@ end
 
 local pingButtons = {}
 local buttons = { { "Czekaj", "czekaj" }, { "Gotowe", "gotowe" }, { "Mana", "mana" }, { "Chodz", "chodz" }, { "Pull", "pull" } }
+-- szerokosc przycisku liczona z napisu, zeby nic nie wychodzilo poza ramke
+local prevBtn, rowWidth = nil, 8
 for i, b in ipairs(buttons) do
   local btn = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
-  btn:SetSize(42, 18)
-  btn:SetPoint("BOTTOMLEFT", 8 + (i - 1) * 43, 8)
   btn:SetText(b[1])
-  btn:GetFontString():SetFontObject("GameFontHighlightSmall")
+  local fs = btn:GetFontString()
+  fs:SetFontObject("GameFontHighlightSmall")
+  local w = math.max(38, math.ceil((fs:GetStringWidth() or 30) + 14))
+  btn:SetSize(w, 20)
+  if prevBtn then btn:SetPoint("LEFT", prevBtn, "RIGHT", 2, 0) else btn:SetPoint("BOTTOMLEFT", 8, 7) end
   btn:SetScript("OnClick", function() Ping(b[2]) end)
+  btn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Ping: " .. PINGS[b[2]])
+    GameTooltip:AddLine("Partner widzi duzy napis z dzwiekiem (musi miec Duet Forever).", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   pingButtons[#pingButtons + 1] = btn
+  prevBtn, rowWidth = btn, rowWidth + w + 2
 end
+F:SetWidth(math.max(230, rowWidth + 6))
 -- SOS: czerwony przycisk w rogu panelu
 do
   local sos = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
@@ -1750,3 +1775,4 @@ ns.P, ns.myClass, ns.myName = P, myClass, myName
 ns.DB = function() return DB end
 ns.CDB = function() return CDB end
 ns.MyMap, ns.MapPos = MyMap, MapPos
+ns.Frame = F
