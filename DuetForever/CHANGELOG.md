@@ -1,5 +1,13 @@
 # Duet Forever – changelog
 
+## 0.3.0 (2026-12-07) – loot, profesje, dropy na mobach (nowy plik Loot.lua)
+- Tooltip przedmiotu: czy to upgrade dla Ciebie czy dla partnera i kto roluje (wagi: ret paladyn / feral druid, porownanie z zalozonym ekwipunkiem; partner wysyla swoj ekwipunek przez EQ).
+- Materialy: cloth (Linen–Runecloth, Felcloth) dla Tailoringu i materialy do Enchantingu oznaczone "Potrzebne: Julcia (...)". Profesje wykrywane automatycznie i wysylane partnerowi (PR). Wlasna lista: /duet material [link].
+- Werdykt: sprzedaj u vendora / wystaw na AH (ceny z Auctionatora) / daj do disenchantu (szacowana wartosc materialow z DE).
+- Tooltip moba: jaki cloth moze dropic humanoid na tym poziomie + dropy zapamietane z lootu (procent na zabicie).
+- /duet dlajulci: lista z toreb (materialy, do disenchantu, upgrade dla partnera). /duet profesje, /duet loot [on/off].
+- Rdzen: API dla modulow (ns.handlers, ns.slash, ns.help, ns.onLoad). Test: tests/loot.lua.
+
 ## 0.2.4 (2026-12-07) – seal, SOS, gdzie jest partner
 - Paladyn: licznik seala (ikona + pasek z odliczaniem, zloty -> pomaranczowy -> czerwony, puls w ostatnich 5 s). W walce czas liczony od rzucenia seala, poza walka korygowany z aury; Judgement konczy licznik. W walce bez seala: wyszarzona ikona "BRAK SEALA". /duet sealtimer [on/off/dzwiek], /duet sealtest. Shift + przeciagnij.
 - Przycisk SOS w rogu panelu i /duet ping sos: u partnera czerwony alarm z dzwiekiem.

@@ -1,11 +1,13 @@
--- Duet Forever 0.2.3 (prototyp)
+-- Duet Forever 0.3 (prototyp)
 -- Addon dla duetu w WoW Forever (klient 1.60.x, interface 16001).
 -- Zasada: wszystko co czyta aury robimy POZA walka (w walce aury sa "secret"),
 -- a paski HP/many dostaja wartosci bez liczenia na nich (secret wolno podac do StatusBar).
 
-local ADDON = ...
+local ADDON, ns = ...
+ns = ns or {}
+ns.handlers, ns.slash, ns.help, ns.onLoad = {}, {}, {}, {}
 local PREFIX = "DuetFvr"
-local VERSION = "0.2.4"
+local VERSION = "0.3.0"
 
 local DB                       -- SavedVariables (konto)
 local CDB                      -- SavedVariablesPerCharacter (profil postaci)
@@ -543,6 +545,8 @@ local function OnAddonMessage(prefix, text, channel, sender)
     P.quests, P.incoming = P.incoming, nil
     if wantDiff and GetTime() - wantDiff < 180 then ShowDiff() end
     wantDiff = false
+  elseif ns.handlers[cmd] then
+    pcall(ns.handlers[cmd], a, name)
   end
   MarkDirty()
 end
@@ -1567,6 +1571,7 @@ E:SetScript("OnEvent", function(_, event, ...)
     if DB.pos then F:ClearAllPoints() F:SetPoint(DB.pos[1], UIParent, DB.pos[2], DB.pos[3], DB.pos[4]) end
     C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
     BuildSpellNames()
+    for _, fn in ipairs(ns.onLoad) do local ok, err = pcall(fn) if not ok then Print("Blad modulu: " .. tostring(err)) end end
     Print("v" .. VERSION .. " zaladowany. /duet pomoc")
   elseif not DB then
     return -- zdarzenia przed zaladowaniem zapisanych ustawien
@@ -1651,6 +1656,8 @@ SlashCmdList.DUETFOREVER = function(msg)
   local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = (cmd or ""):lower()
   if cmd == "" then DB.shown = not DB.shown RefreshUI()
+  elseif ns.slash[cmd] then
+    ns.slash[cmd](rest)
   elseif cmd == "partner" then
     DB.partner = NormalizeName(rest)
     ResetPartnerState()
@@ -1728,6 +1735,18 @@ SlashCmdList.DUETFOREVER = function(msg)
     Print("/duet strzalka auto / on / off, /duet mapa [on/off] - gdzie jest partner")
     if myClass == "PALADIN" then Print("/duet sealtimer [on/off/dzwiek], /duet sealtest - licznik seala") end
     if myClass == "PALADIN" then Print("/duet bless - blessing per klasa, /duet blessbtn - pokaz/ukryj przycisk") end
+    for _, line in ipairs(ns.help) do Print(line) end
     Print("/duet reset - przywroc pozycje okna")
   end
 end
+
+---------------------------------------------------------------------------
+-- API dla modulow (Loot.lua, Field.lua, Dungeon.lua): wspolne narzedzia
+---------------------------------------------------------------------------
+ns.Print, ns.Send, ns.Enqueue, ns.Sound, ns.BigText = Print, Send, Enqueue, Sound, BigText
+ns.IsSecret, ns.Num, ns.NumIn, ns.Clean, ns.Utf8Cut, ns.InCombat = IsSecret, Num, NumIn, Clean, Utf8Cut, InCombat
+ns.SpellName, ns.Knows, ns.PartnerUnit, ns.PartnerName = SpellName, Knows, PartnerUnit, PartnerName
+ns.P, ns.myClass, ns.myName = P, myClass, myName
+ns.DB = function() return DB end
+ns.CDB = function() return CDB end
+ns.MyMap, ns.MapPos = MyMap, MapPos
