@@ -1,6 +1,7 @@
 # Duet Forever – changelog
 
 ## 0.5.0 (2026-12-09) – recipe book
+- Fix: the seal timer showed NO SEAL although a seal was up (the aura check wiped the timer when it could not match the aura). Any "Seal of ..." spell now counts, including Forever's Seal of Fury and all ranks. New /duet sealdebug prints casts and auras.
 - New recipe book: /duet book [search or profession] (aliases: recipes, ksiega), also the "Open recipe book" button in the options. Every vanilla recipe of Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Cooking, First Aid and Mining (smelting): skill, where to get it (trainer, vendor, reputation, quest, drop, world) with NPC and zone, and who knows it (you, your partner, your alts). Names come from the game, so they follow your language.
 - Tabs per profession, search box, filters (all / missing / known by me / by partner / by alts) and a source filter; hover for the item tooltip and full source, shift-click links the recipe in chat.
 - Recipes are learned from the game: opening a trade skill window records what this character knows; trainer and vendor windows add recipes that are not in the built-in data (new Forever recipes) with the NPC and zone.
