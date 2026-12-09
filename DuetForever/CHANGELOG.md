@@ -6,6 +6,8 @@
 - Recipes are learned from the game: opening a trade skill window records what this character knows; trainer and vendor windows add recipes that are not in the built-in data (new Forever recipes) with the NPC and zone.
 - Your known recipes are shared with your partner when the book is opened (new messages RQ and RK, chunked, low priority, validated and size-limited).
 - Data: scripts/gen_recipes.py builds DuetForever/RecipeData.lua from open data, see docs/RECIPE-DATA.md.
+- Exploration (new Explore.lua, ExploreData.lua): unexplored areas of the zone on the world map are tinted red with their names, continent view colours zones by % explored. /duet explore [on|off|next|list|clear]: "next" points the route arrow (and TomTom) at the nearest unexplored area, "list" names the missing ones. Areas are matched from the game's explored textures and learned while you walk. Data: scripts/gen_explore.py, docs/EXPLORE-DATA.md (45 maps, 572 areas, incl. Mount Hyjal, Riverglades, Shen'dralas, Zephras Isle).
+- Legacy Points panel (new Legacy.lua): /duet legacy lists all 65 Legacy point sources across your characters (class levels 25/45/60, tradeskills 150/225/300, PvP ranks and battleground reputation, dungeon and raid bosses, exploration) with a "how to get it" hint and manual ticks for what the game does not reveal. Options: "Open legacy panel" button and "Exploration overlay" checkbox; new help category Adventure.
 
 ## 0.4.0 (2026-12-09) – English, settings panel, minimap button, review fixes
 - Whole addon is now in English: code, in-game text, help and slash commands. Old Polish commands still work as aliases.

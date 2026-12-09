@@ -464,6 +464,7 @@ UI.CATS = {
   { key = "dungeon", label = "Dungeon", desc = "route and notes inside a dungeon", example = "/duet dungeon" },
   { key = "alts", label = "Alts", desc = "profession cooldowns on your characters", example = "/duet profcd" },
   { key = "professions", label = "Professions", desc = "recipe book: every recipe and where to get it", example = "/duet book" },
+  { key = "adventure", label = "Adventure", desc = "map exploration and the Legacy Points panel", example = "/duet legacy" },
   { key = "settings", label = "Settings", desc = "options, move frames, minimap, reset", example = "/duet unlock" },
 }
 local OTHER = { key = "other", label = "Other", desc = "everything else", example = "/duet help" }

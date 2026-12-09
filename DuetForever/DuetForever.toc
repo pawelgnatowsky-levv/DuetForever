@@ -15,6 +15,9 @@ Dungeon.lua
 ProfCD.lua
 RecipeData.lua
 Book.lua
+ExploreData.lua
+Explore.lua
+Legacy.lua
 GamePing.lua
 Spec.lua
 Heal.lua

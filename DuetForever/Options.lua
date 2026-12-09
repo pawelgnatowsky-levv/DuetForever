@@ -32,6 +32,7 @@ local SPECS = {
   spec("Share herbs and ore with partner", nil, DB, "nodePins", true, "nodes", true),
   spec("Alt cooldown notice at login", nil, DB, "profCDNotify", true, "profcd notify", true),
   spec("Tooltip hints (loot, materials, drops)", nil, DB, "lootTips", true, "loot", true),
+  spec("Exploration overlay on the world map", nil, CDB, "exploreOverlay", true, "explore", true),
   spec("Camp markers on the map", nil, CDB, "campPins", true, "farm pins", false),
   spec("Seal timer", "PALADIN", CDB, "sealTimer", true, "sealtimer", true),
   spec("Sound 5 s before the seal ends", "PALADIN", CDB, "sealSound", false, "sealtimer sound", false),
@@ -149,6 +150,17 @@ local function BuildPanel()
     end
   end))
   O.bookBtn = bk
+  local lg = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  lg:SetSize(130, 22)
+  lg:SetPoint("TOPLEFT", panel, "TOPLEFT", 380, ly - 26)
+  lg:SetText("Open legacy panel")
+  lg:SetScript("OnClick", ns.Safe(function()
+    Run("legacy")
+    if ns.Legacy and ns.Legacy.frame and ns.Legacy.frame:IsShown() and SettingsPanel and not InCombatLockdown() then
+      if HideUIPanel then pcall(HideUIPanel, SettingsPanel) elseif SettingsPanel.Hide then pcall(SettingsPanel.Hide, SettingsPanel) end
+    end
+  end))
+  O.legacyBtn = lg
   panel:SetScript("OnShow", ns.Safe(O.Refresh))
   panel.refresh = O.Refresh
   if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then

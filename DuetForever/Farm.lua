@@ -559,17 +559,25 @@ end
 -- Arrow to the next route objective (yellow, under the partner arrow)
 ---------------------------------------------------------------------------
 local routeArrow
+-- Fm.SetTarget(map, x, y, label): another module (Explore.lua) points the same arrow at a place; nil clears it. Auto-clears on arrival.
+local extraTarget
+function Fm.SetTarget(map, x, y, label)
+  if map and x and y then extraTarget = { map = map, x = x, y = y, label = label or "Target" } else extraTarget = nil end
+end
+function Fm.GetTarget() return extraTarget end
 local function UpdateRouteArrow()
   local cdb = ns.CDB()
   if not routeArrow then return end
-  if not cdb.routeArrow or not nextTarget then routeArrow:Hide() return end
+  local tgt = extraTarget or (cdb.routeArrow and nextTarget) or nil
+  if not tgt then routeArrow:Hide() return end
   local map, px, py = MyPos()
-  if not map or nextTarget.map ~= map then routeArrow:Hide() return end
-  local d, dx, dy = Yards(map, px, py, nextTarget.x, nextTarget.y)
+  if not map or tgt.map ~= map then routeArrow:Hide() return end
+  local d, dx, dy = Yards(map, px, py, tgt.x, tgt.y)
+  if extraTarget and d < 25 then extraTarget = nil routeArrow:Hide() return end
   local facing = GetPlayerFacing and GetPlayerFacing()
   if not facing or IsSecret(facing) then facing = 0 end
   routeArrow.arrow:SetRotation(math.atan2(-dx, -dy) - facing)
-  routeArrow.text:SetText(string.format("%s  %dyd", QuestTitle(nextTarget.id), d))
+  routeArrow.text:SetText(string.format("%s  %dyd", tgt.label or QuestTitle(tgt.id), d))
   routeArrow:Show()
 end
 
