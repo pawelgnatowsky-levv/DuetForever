@@ -14,6 +14,7 @@ Farm.lua
 Dungeon.lua
 ProfCD.lua
 RecipeData.lua
+RecipeDrops.lua
 Book.lua
 ExploreData.lua
 Explore.lua

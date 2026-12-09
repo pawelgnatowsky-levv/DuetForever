@@ -8,6 +8,7 @@
 - The profession prefix is stripped from names: "Enchant Chest - Minor Intellect" is shown as "Chest - Minor Intellect" (also Pattern:, Plans:, Schematic:, Formula:, Recipe:, Manual:); tooltips and chat links keep the full name.
 - New Sort dropdown: Skill low-high (default), Skill high-low, Name A-Z; the choice is remembered.
 - Data credit: recipe data from LibCrafts (MIT) and Ackis Recipe List facts (see docs/RECIPE-DATA.md).
+- Drop chances: recipe items that drop get real numbers from the CMaNGOS classic database (DuetForever/RecipeDrops.lua, 388 of 758 recipe items). The source line reads e.g. "Drop 4.2%: Frostmaul Giant (Winterspring)" (best mob; "World drop (rare) 0.02%" for items that random mobs drop), the tooltip lists up to 5 mobs with their chances and, for mobs you have looted, "Your kills: 120, dropped 1x" from the kills the addon learned. Chances are vanilla 1.12 values and may differ in Forever.
 
 ## 0.5.2 (2026-12-09) – full smoke test fixes
 - A "secret" partner name (UnitName in combat) could break /duet quests, /duet spec, /duet loot and the blessing button label; secret names are now ignored and the saved/session partner name is used.

@@ -560,7 +560,7 @@ do
   local line = { Bk.SourceLine(ven, "Alliance") }
   check(line[1] == "V" and line[2] == "Vendor: Kania (Silithus)" and line[3] == " +2 more", "source line text and suffix")
   local t4, l4, m4 = Bk.BestSource(R({ { t = "W", text = "World drop (random mobs)" } }), "Alliance")
-  check(t4 == "W" and l4 == "World drop" and m4 == 0, "world drop is shortened to World drop: " .. tostring(l4) .. "/" .. tostring(m4))
+  check(t4 == "W" and l4 == "World drop (rare)" and m4 == 0, "world drop without data reads World drop (rare): " .. tostring(l4) .. "/" .. tostring(m4))
   local pr = R({ { t = "W", text = "World drop (random mobs)" }, { t = "R", text = "Reputation: Argent Dawn - Honored: Quartermaster (Tirisfal Glades)" },
                  { t = "D", text = "Drop: Boss (Scholomance)" }, { t = "Q", text = "Quest #5 (Silithus)" } })
   check(Bk.BestSource(pr, "Alliance") == "Q", "priority: quest beats reputation, drop, world")
@@ -591,6 +591,48 @@ do
   check(plain == lb .. sf and not rw.who.text:find("partner list", 1, true), "row source text is the one best-source line: " .. plain)
   check(rw.skill.text:find("^Skill [%d?]+$") ~= nil, "row skill column holds only 'Skill N'")
   Bk.forceFaction = nil
+
+  -- drop chances (RecipeDrops.lua)
+  check(A.ns.RecipeDrops ~= nil and next(A.ns.RecipeDrops) ~= nil, "RecipeDrops module loaded")
+  local nd = 0 for _ in pairs(A.ns.RecipeDrops) do nd = nd + 1 end
+  check(nd > 300, "drop data covers many recipe items (" .. nd .. ")")
+  A.ns.RecipeDrops[990001] = "7001|Frostmaul Giant|4.2|Winterspring;7002|Ice Thistle Yeti|1.5|Winterspring;7003|Old Boss|0.5|;W|0.02"
+  A.ns.RecipeDrops[990002] = "W|0.067"
+  local function DR(items, locs) local r = R(locs) r.recipes = items return r end
+  local dt, dl, dm = Bk.BestSource(DR({ 990001 }, { { t = "D", text = "Drop: Somebody (Elsewhere)" } }), "Alliance")
+  check(dt == "D" and dl == "Drop 4.2%: Frostmaul Giant (Winterspring)" and dm == 2, "drop source line shows best chance, mob and zone: " .. dl .. " +" .. dm)
+  local wt, wl = Bk.BestSource(DR({ 990001 }, { { t = "W", text = "World drop (random mobs)" } }), "Alliance")
+  check(wt == "D" and wl:find("^Drop 4.2%%: Frostmaul"), "a world-drop recipe with a known mob shows the mob")
+  local w2t, w2l = Bk.BestSource(DR({ 990002 }, { { t = "W", text = "World drop (random mobs)" } }), "Alliance")
+  check(w2t == "W" and w2l == "World drop (rare) 0.067%", "world drop with a known chance: " .. w2l)
+  local _, nl2 = Bk.BestSource(DR({ 990003 }, { { t = "D", text = "Drop: Boss (Scholomance)" } }), "Alliance")
+  check(nl2 == "Drop: Boss (Scholomance)", "no drop data keeps the old drop text")
+  local _, vl = Bk.BestSource(DR({ 990001 }, { { t = "V", text = "Vendor: Kania (Silithus)" }, { t = "D", text = "Drop: X (Y)" } }), "Alliance")
+  check(vl == "Vendor: Kania (Silithus)", "vendor still beats drops")
+  local _, sl, ss = Bk.SourceLine(DR({ 990001 }, { { t = "D", text = "Drop: X (Y)" } }), "Alliance")
+  check(#sl + #ss <= Bk.MAX_SRC_CHARS and sl:find("^Drop 4.2%%: Frostmaul Giant"), "drop line fits one line: " .. sl .. ss)
+  check(Bk.FmtChance(0.067) == "0.067" and Bk.FmtChance(12.4) == "12" and Bk.FmtChance(2) == "2" and Bk.FmtChance(5.92) == "5.9", "chance formatting")
+  -- tooltip lines and learned kills
+  local drec = DR({ 990001 }, { { t = "D", text = "Drop: X (Y)" } })
+  local dls = Bk.DropLines(drec)
+  check(dls and #dls == 5 and dls[2] == "  4.2%  Frostmaul Giant (Winterspring)" and dls[4] == "  0.5%  Old Boss" and dls[5]:find("World drop %(rare%): 0.02%%"), "tooltip lists all mobs with chances and the world chance")
+  check(not table.concat(dls, "\n"):find("Your kills", 1, true), "no learned kills: no 'Your kills' line")
+  A.ns.DB().drops = A.ns.DB().drops or {}
+  A.ns.DB().drops[7001] = { kills = 120, items = { [990001] = 1 } }
+  A.ns.DB().drops[7002] = { kills = 0, items = {} }
+  local dls2 = Bk.DropLines(drec)
+  check(dls2[3] == "    Your kills: 120, dropped 1x" and #dls2 == 6, "learned kills appear under the mob: " .. tostring(dls2[3]))
+  check(Bk.DropLines(DR({ 990003 }, {})) == nil and Bk.DropLines(DR({}, {})) == nil, "no drop data: no extra tooltip lines")
+  A.ns.DB().drops[7001] = nil A.ns.DB().drops[7002] = nil
+  local tipRec = DR({ 990001 }, { { t = "D", text = "Drop: X (Y)" } })
+  tipRec.prof = 1 tipRec.spell = 0 tipRec.item = 0
+  bf.rows[1].rec = tipRec
+  A.env.GameTooltip.lines = {}
+  bf.rows[1].scripts.OnEnter(bf.rows[1])
+  local seen = false
+  for _, ln in ipairs(A.env.GameTooltip.lines) do if ln == "  4.2%  Frostmaul Giant (Winterspring)" then seen = true end end
+  check(seen, "the row tooltip includes the drop chance lines")
+  Bk.Refresh()
 
   -- who-knows line only when someone knows it
   local alch = Bk.Index().list[1]
@@ -626,4 +668,4 @@ do
 end
 if FAILED then os.exit(1) end
 ]]))
-setfenv(chunk, setmetatable({ PRE = nil, SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/RecipeData.lua", DIR .. "/Book.lua", DIR .. "/Options.lua" } }, { __index = _G })); chunk()
+setfenv(chunk, setmetatable({ PRE = nil, SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/RecipeData.lua", DIR .. "/RecipeDrops.lua", DIR .. "/Book.lua", DIR .. "/Options.lua" } }, { __index = _G })); chunk()

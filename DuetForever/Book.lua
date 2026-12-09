@@ -796,6 +796,7 @@ local function Tooltip(row)
   for _, l in ipairs(rec.locs) do
     GameTooltip:AddLine(M.TYPES[l.t].color .. M.TYPES[l.t].name .. "|r  " .. Body(l), 1, 1, 1, true)
   end
+  for _, line in ipairs(M.DropLines(rec) or {}) do GameTooltip:AddLine(line, 1, 1, 1, true) end
   if rec.recipes[1] then
     local rn = ItemNameOf(rec.recipes[1])
     GameTooltip:AddLine("Recipe item: " .. (rn or ("#" .. rec.recipes[1])), 0.7, 0.7, 0.7)
@@ -1009,6 +1010,75 @@ local function ParseLoc(l)
   return { head = head, entries = entries, extra = extra }
 end
 
+---------------------------------------------------------------------------
+-- Drop chances (RecipeDrops.lua: recipeItemID -> "npc|name|chance|zone;...;W|chance")
+---------------------------------------------------------------------------
+local dropParsed = {}
+local function ParseDrops(id)
+  local c = dropParsed[id]
+  if c ~= nil then return c or nil end
+  local str = ns.RecipeDrops and ns.RecipeDrops[id]
+  if type(str) ~= "string" then dropParsed[id] = false return nil end
+  local d = { mobs = {} }
+  for e in str:gmatch("[^;]+") do
+    local npc, name, ch, zone = e:match("^(%d+)|([^|]*)|([%d.]+)|(.*)$")
+    if npc then
+      d.mobs[#d.mobs + 1] = { npc = tonumber(npc), name = name, chance = tonumber(ch) or 0, zone = zone or "", item = id }
+    else
+      local w = e:match("^W|([%d.]+)$")
+      if w then d.world = tonumber(w) end
+    end
+  end
+  dropParsed[id] = d
+  return d
+end
+
+-- 4.2 -> "4.2", 0.067 -> "0.067", 12.4 -> "12"
+function M.FmtChance(c)
+  c = math.max(tonumber(c) or 0, 0.001)
+  if c >= 10 then return string.format("%d", math.floor(c + 0.5)) end
+  return string.format("%.2g", c)
+end
+
+-- { mobs = { {npc, name, chance, zone, item} best first }, world = chance or nil, items = { recipe item ids } } or nil
+function M.DropInfo(rec)
+  local out, byNpc = { mobs = {}, items = {} }, {}
+  for _, id in ipairs(rec.recipes or {}) do
+    local d = ParseDrops(id)
+    if d then
+      out.items[#out.items + 1] = id
+      for _, m in ipairs(d.mobs) do
+        local o = byNpc[m.npc]
+        if not o then o = { npc = m.npc, name = m.name, chance = m.chance, zone = m.zone, item = id } byNpc[m.npc] = o out.mobs[#out.mobs + 1] = o
+        elseif m.chance > o.chance then o.chance, o.item = m.chance, id end
+      end
+      if d.world and (not out.world or d.world > out.world) then out.world = d.world end
+    end
+  end
+  if #out.mobs == 0 and not out.world then return nil end
+  table.sort(out.mobs, function(a, b) if a.chance ~= b.chance then return a.chance > b.chance end return a.npc < b.npc end)
+  return out
+end
+
+-- extra tooltip lines for drops: chances of every known mob and what the player has seen (learned kills in DB.drops)
+function M.DropLines(rec)
+  local di = M.DropInfo(rec)
+  if not di then return nil end
+  local lines = { "|cffffd100Drop chances|r (vanilla database, approximate)" }
+  local db = DB()
+  for _, m in ipairs(di.mobs) do
+    lines[#lines + 1] = "  " .. M.FmtChance(m.chance) .. "%  " .. m.name .. (m.zone ~= "" and (" (" .. m.zone .. ")") or "")
+    local d = db and db.drops and db.drops[m.npc]
+    if type(d) == "table" and (tonumber(d.kills) or 0) > 0 then
+      local got = 0
+      for _, id in ipairs(di.items) do got = got + (tonumber(d.items and d.items[id]) or 0) end
+      lines[#lines + 1] = "    Your kills: " .. d.kills .. ", dropped " .. got .. "x"
+    end
+  end
+  if di.world then lines[#lines + 1] = "  World drop (rare): " .. M.FmtChance(di.world) .. "% per kill of a random mob" end
+  return lines
+end
+
 local function SourceLabel(t, p, e)
   local name = M.TYPES[t].name
   local txt = e.text
@@ -1055,6 +1125,17 @@ function M.BestSource(rec, faction)
   if best then
     t, label = best.t, SourceLabel(best.t, best.p, best.ok[1])
     more = (#best.ok - 1) + best.p.extra + (eligibleLocs - 1)
+    if t == "D" or t == "W" then -- real drop chances replace the generic text
+      local di = M.DropInfo(rec)
+      if di and #di.mobs > 0 then
+        local m = di.mobs[1]
+        t = "D"
+        label = "Drop " .. M.FmtChance(m.chance) .. "%: " .. m.name .. (m.zone ~= "" and (" (" .. m.zone .. ")") or "")
+        more = (#di.mobs - 1) + (eligibleLocs - 1)
+      elseif t == "W" and label == "World drop" then
+        label = di and di.world and ("World drop (rare) " .. M.FmtChance(di.world) .. "%") or "World drop (rare)"
+      end
+    end
   else -- only the other faction's sources (or no data): show the first one as it is
     local l = rec.locs[1]
     if not l then return "U", "Unknown", 0 end
