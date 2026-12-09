@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs all simulation tests. Usage: scripts/run-tests.sh  (from repo root)
+# Runs all simulation tests (mixed.lua checks compatibility with v0.3.4). Usage: scripts/run-tests.sh from repo root
 set -e
 D=DuetForever
 mkdir -p /tmp/df_test && cp tests/sim.lua /tmp/df_test/sim.lua
-git show HEAD~0:$D/DuetForever.lua > /tmp/df_test/old.lua 2>/dev/null || cp $D/DuetForever.lua /tmp/df_test/old.lua
+git show 99b2271:$D/DuetForever.lua > /tmp/df_test/old.lua 2>/dev/null || cp $D/DuetForever.lua /tmp/df_test/old.lua
 fail=0
 run() { echo "== $*"; if ! lua5.1 "$@" > /tmp/df_test/out.txt 2>&1; then fail=1; tail -20 /tmp/df_test/out.txt; else tail -3 /tmp/df_test/out.txt; fi; }
 run tests/sim.lua $D/DuetForever.lua
