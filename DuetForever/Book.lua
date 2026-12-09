@@ -13,15 +13,15 @@ local UI = ns.UI
 
 -- profession key (also the key in RecipeData and DB.recipesKnown), short label, tab label, base spell (localized name), recipe item subclass
 M.PROFS = {
-  { key = "Alchemy", abbr = "ALC", tab = "Alchemy", spell = 2259, sub = 6 },
-  { key = "Blacksmithing", abbr = "BS", tab = "Smith", spell = 2018, sub = 4 },
-  { key = "Enchanting", abbr = "ENC", tab = "Enchant", spell = 7411, sub = 8 },
-  { key = "Engineering", abbr = "ENG", tab = "Engin.", spell = 4036, sub = 3 },
-  { key = "Leatherworking", abbr = "LW", tab = "Leather", spell = 2108, sub = 1 },
-  { key = "Tailoring", abbr = "TAI", tab = "Tailor", spell = 3908, sub = 2 },
-  { key = "Cooking", abbr = "COK", tab = "Cooking", spell = 2550, sub = 5 },
-  { key = "First Aid", abbr = "FA", tab = "1st Aid", spell = 3273, sub = 7 },
-  { key = "Mining", abbr = "MIN", tab = "Mining", spell = 2575 },
+  { key = "Alchemy", icon = "Interface\\Icons\\Trade_Alchemy", abbr = "ALC", tab = "Alchemy", spell = 2259, sub = 6 },
+  { key = "Blacksmithing", icon = "Interface\\Icons\\Trade_BlackSmithing", abbr = "BS", tab = "Smith", spell = 2018, sub = 4 },
+  { key = "Enchanting", icon = "Interface\\Icons\\Trade_Engraving", abbr = "ENC", tab = "Enchant", spell = 7411, sub = 8 },
+  { key = "Engineering", icon = "Interface\\Icons\\Trade_Engineering", abbr = "ENG", tab = "Engin.", spell = 4036, sub = 3 },
+  { key = "Leatherworking", icon = "Interface\\Icons\\Trade_LeatherWorking", abbr = "LW", tab = "Leather", spell = 2108, sub = 1 },
+  { key = "Tailoring", icon = "Interface\\Icons\\Trade_Tailoring", abbr = "TAI", tab = "Tailor", spell = 3908, sub = 2 },
+  { key = "Cooking", icon = "Interface\\Icons\\INV_Misc_Food_15", abbr = "COK", tab = "Cooking", spell = 2550, sub = 5 },
+  { key = "First Aid", icon = "Interface\\Icons\\Spell_Holy_SealOfSacrifice", abbr = "FA", tab = "1st Aid", spell = 3273, sub = 7 },
+  { key = "Mining", icon = "Interface\\Icons\\Trade_Mining", abbr = "MIN", tab = "Mining", spell = 2575 },
 }
 local PROF_BY_KEY = {}
 for i, p in ipairs(M.PROFS) do PROF_BY_KEY[p.key] = i end
@@ -29,13 +29,13 @@ M.PROF_BY_KEY = PROF_BY_KEY
 
 -- source types: letter = RecipeData letter
 M.TYPES = {
-  T = { name = "Trainer", icon = "Interface\\GossipFrame\\TrainerGossipIcon", color = "|cff66ccff" },
-  V = { name = "Vendor", icon = "Interface\\GossipFrame\\VendorGossipIcon", color = "|cffffd100" },
-  R = { name = "Reputation", icon = "Interface\\Icons\\INV_Misc_Note_01", color = "|cffff9933" },
-  Q = { name = "Quest", icon = "Interface\\GossipFrame\\AvailableQuestIcon", color = "|cffffff66" },
-  D = { name = "Drop", icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", color = "|cffff6666" },
-  W = { name = "World", icon = "Interface\\Icons\\INV_Misc_Map_01", color = "|cff99ff99" },
-  U = { name = "Unknown", icon = "Interface\\Icons\\INV_Misc_QuestionMark", color = "|cffaaaaaa" },
+  T = { ink = "|cff1f5f99", name = "Trainer", icon = "Interface\\GossipFrame\\TrainerGossipIcon", color = "|cff66ccff" },
+  V = { ink = "|cff7a5200", name = "Vendor", icon = "Interface\\GossipFrame\\VendorGossipIcon", color = "|cffffd100" },
+  R = { ink = "|cffb35a00", name = "Reputation", icon = "Interface\\Icons\\INV_Misc_Note_01", color = "|cffff9933" },
+  Q = { ink = "|cff6b6200", name = "Quest", icon = "Interface\\GossipFrame\\AvailableQuestIcon", color = "|cffffff66" },
+  D = { ink = "|cff9b1c1c", name = "Drop", icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", color = "|cffff6666" },
+  W = { ink = "|cff2d6a2d", name = "World", icon = "Interface\\Icons\\INV_Misc_Map_01", color = "|cff99ff99" },
+  U = { ink = "|cff555555", name = "Unknown", icon = "Interface\\Icons\\INV_Misc_QuestionMark", color = "|cffaaaaaa" },
 }
 M.TYPE_ORDER = { "T", "V", "R", "Q", "D", "W", "U" }
 M.MAX_KNOWN, M.MAX_CHARS, M.MAX_LEARNED, M.MAX_PARTNERS = 400, 50, 600, 5
@@ -661,8 +661,11 @@ M._incoming = incoming
 ---------------------------------------------------------------------------
 -- UI: /duet book
 ---------------------------------------------------------------------------
-local ROWS, ROW_H = 14, 22
-local S = { prof = 0, mode = "all", src = nil, search = "", offset = 0, list = {} }
+local PER_PAGE = 7                 -- recipes per page; one spread (two pages) shows 2 * PER_PAGE
+local SPREAD = PER_PAGE * 2
+M.PER_PAGE, M.SPREAD = PER_PAGE, SPREAD
+-- mode "missing" (default) = only recipes this character does not know yet; offset = index before the first recipe of the spread
+local S = { prof = 0, mode = "missing", src = nil, search = "", offset = 0, list = {}, touched = false }
 M.state = S
 
 local function Cycle(list, cur, dir)
@@ -720,45 +723,198 @@ local function ModifiedClick()
   return IsShiftKeyDown and IsShiftKeyDown() or false
 end
 
+-- professions this character has: [profIdx] = true (known list exists, or the profession APIs list it)
+function M.OwnProfs()
+  local own = {}
+  local c = (DB() and DB().recipesKnown or {})[MyKey()]
+  if type(c) == "table" then
+    for pi, p in ipairs(M.PROFS) do if c[p.key] then own[pi] = true end end
+  end
+  if GetProfessions and GetProfessionInfo then
+    local ok, a, b, c1, d, e = pcall(GetProfessions)
+    if ok then
+      for _, idx in ipairs({ a, b, c1, d, e }) do
+        if type(idx) == "number" and not IsSecret(idx) then
+          local ok2, name = pcall(GetProfessionInfo, idx)
+          local pi = ok2 and M.ProfIndexByName(name)
+          if pi then own[pi] = true end
+        end
+      end
+    end
+  end
+  if GetNumSkillLines and GetSkillLineInfo then
+    local ok, n = pcall(GetNumSkillLines)
+    if ok and type(n) == "number" and not IsSecret(n) then
+      for i = 1, math.min(n, 80) do
+        local ok2, name, header = pcall(GetSkillLineInfo, i)
+        local pi = ok2 and not header and M.ProfIndexByName(name)
+        if pi then own[pi] = true end
+      end
+    end
+  end
+  return own
+end
+
+-- the profession bookmarks in order: All, my professions (starred), then the others
+function M.TabOrder()
+  local own = M.OwnProfs()
+  local order = { { key = "all", idx = 0, label = "All Recipes" } }
+  for pi, p in ipairs(M.PROFS) do if own[pi] then order[#order + 1] = { key = p.key, idx = pi, label = p.key, star = true } end end
+  for pi, p in ipairs(M.PROFS) do if not own[pi] then order[#order + 1] = { key = p.key, idx = pi, label = p.key } end end
+  return order, own
+end
+
+-- friendly hint when the character has the profession but its trade window was never opened
+function M.HintFor(profIdx)
+  if not profIdx or profIdx < 1 then return nil end
+  local own = M.OwnProfs()
+  if not own[profIdx] then return nil end
+  local set = M.KnownSet(MyKey(), M.PROFS[profIdx].key)
+  if set and next(set) then return nil end
+  return "Open your " .. M.PROFS[profIdx].key .. " window once so the book knows what you already have."
+end
+
+function M.ProfIcon(profIdx)
+  local p = M.PROFS[profIdx]
+  if not p then return "Interface\\Icons\\INV_Misc_Book_09" end
+  local tex
+  if C_Spell and C_Spell.GetSpellTexture then
+    local ok, r = pcall(C_Spell.GetSpellTexture, p.spell)
+    if ok then tex = r end
+  elseif GetSpellTexture then
+    local ok, r = pcall(GetSpellTexture, p.spell)
+    if ok then tex = r end
+  end
+  if tex and not IsSecret(tex) then return tex end
+  return p.icon
+end
+
+function M.RecipeIcon(rec)
+  local tex
+  for _, id in ipairs({ rec.item, rec.recipes[1] or 0 }) do
+    if not tex and id > 0 then
+      if C_Item and C_Item.GetItemIconByID then
+        local ok, r = pcall(C_Item.GetItemIconByID, id)
+        if ok then tex = r end
+      end
+      if not tex and GetItemIcon then
+        local ok, r = pcall(GetItemIcon, id)
+        if ok then tex = r end
+      end
+    end
+  end
+  if not tex and rec.spell > 0 then
+    if C_Spell and C_Spell.GetSpellTexture then
+      local ok, r = pcall(C_Spell.GetSpellTexture, rec.spell)
+      if ok then tex = r end
+    end
+  end
+  if tex and not IsSecret(tex) then return tex end
+  return "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+-- quality colour that stays readable on parchment (white items become dark ink)
+function M.PageName(rec)
+  local q = M.Quality(rec)
+  local hex = (q <= 1) and "|cff3b2a14" or (q == 2 and "|cff1a7f1a") or (q == 3 and "|cff0050b0") or QUALITY_HEX[q] or "|cff3b2a14"
+  return hex .. M.Name(rec) .. "|r"
+end
+
+-- "Julcia knows it" / "Bank, Alt know it" for the partner and alts (the character itself only counts when known recipes are shown)
+function M.WhoLine(rec)
+  local me, partner, alts = M.Who(rec)
+  local names = {}
+  if me then names[#names + 1] = "You" end
+  if partner then names[#names + 1] = Short(ns.PartnerName and ns.PartnerName() or "Partner") end
+  for _, a in ipairs(alts) do names[#names + 1] = a end
+  if #names == 0 then return nil end
+  local shown = {}
+  for i = 1, math.min(#names, 3) do shown[i] = names[i] end
+  local t = table.concat(shown, ", ") .. (#names > 3 and (" +" .. (#names - 3)) or "")
+  return t .. ((#names == 1 and names[1] ~= "You") and " knows it" or " know it")
+end
+
+local function ParseSrc(rec)
+  local first = rec.locs[1]
+  if not first then return "U", "" end
+  local extra = #rec.locs > 1 and (" (+" .. (#rec.locs - 1) .. ")") or ""
+  return first.t, Body(first) .. extra
+end
+
+local function TurnSound()
+  if PlaySound and SOUNDKIT and SOUNDKIT.IG_ABILITY_PAGE_TURN then pcall(PlaySound, SOUNDKIT.IG_ABILITY_PAGE_TURN) end
+end
+
+function M.PageInfo()
+  local n = #S.list
+  local pages = math.max(1, math.ceil(n / SPREAD))
+  return math.floor(S.offset / SPREAD) + 1, pages, n
+end
+
 function M.Refresh()
   local f = M.frame
   if not f or not f.rows then return end
   S.list = M.Filter(S.prof, S.search, S.mode, S.src)
   local n = #S.list
-  local maxOff = math.max(0, n - ROWS)
+  local maxOff = math.max(0, math.floor((n - 1) / SPREAD) * SPREAD)
   if S.offset > maxOff then S.offset = maxOff end
   if S.offset < 0 then S.offset = 0 end
+  S.offset = math.floor(S.offset / SPREAD) * SPREAD
+  local showKnown = S.mode ~= "missing"
   for i, row in ipairs(f.rows) do
     local rec = S.list[S.offset + i]
     row.rec = rec
     if rec then
-      local t = M.TYPES[rec.locs[1] and rec.locs[1].t or "U"]
-      row.icon:SetTexture(t.icon)
-      row.name:SetText(M.ColorName(rec))
-      row.skill:SetText((S.prof == 0 and (M.PROFS[rec.prof].abbr .. " ") or "") .. (rec.skill > 0 and rec.skill or "?"))
-      row.src:SetText(SrcText(rec))
-      row.who:SetText(WhoText(rec))
+      local st, loc = ParseSrc(rec)
+      local t = M.TYPES[st]
+      row.icon:SetTexture(M.RecipeIcon(rec))
+      row.name:SetText(M.PageName(rec))
+      row.skill:SetText((S.prof == 0 and (M.PROFS[rec.prof].abbr .. "  ") or "") .. (rec.skill > 0 and ("Skill " .. rec.skill) or "Skill ?"))
+      row.srcIcon:SetTexture(t.icon)
+      row.src:SetText(t.ink .. t.name .. "|r  " .. loc)
+      local who = M.WhoLine(rec)
+      row.who:SetText(who and ("|cff1a7f1a" .. who .. "|r") or "")
       row:Show()
     else
       row:Hide()
     end
   end
-  if f.slider then
-    f.slider.updating = true
-    f.slider:SetMinMaxValues(0, maxOff)
-    f.slider:SetValue(S.offset)
-    f.slider.updating = false
+  local page, pages = M.PageInfo()
+  f.pageL:SetText(tostring(page * 2 - 1))
+  f.pageR:SetText(tostring(page * 2))
+  if f.prev then if page > 1 then f.prev:Enable() else f.prev:Disable() end end
+  if f.next then if page < pages then f.next:Enable() else f.next:Disable() end end
+  local pn = S.prof > 0 and M.PROFS[S.prof].key or "All Professions"
+  f.title:SetText("Recipe Book - " .. pn)
+  local hint = M.HintFor(S.prof)
+  f.hint:SetText(hint and ("|cff7a3b00" .. hint .. "|r") or "")
+  if n == 0 then
+    f.empty:SetText(S.mode == "missing" and S.search == "" and not S.src
+      and "|cff5a4020There is nothing left to find here.\nYou know every recipe in this list.|r"
+      or "|cff5a4020No recipes match your search.|r")
+  else
+    f.empty:SetText("")
   end
-  local mine = 0
-  for _, rec in ipairs(S.list) do if (M.Who(rec)) then mine = mine + 1 end end
-  f.status:SetText(n .. " recipes, " .. mine .. " known by you" .. (M.PartnerHasData() and "" or "  |cff888888(partner list: open the book while grouped)|r"))
-  f.modeBtn:SetText("Show: " .. M.MODE_LABEL[S.mode])
+  local known = 0
+  for _, rec in ipairs(S.list) do if (M.Who(rec)) then known = known + 1 end end
+  f.status:SetText("|cff5a4020" .. (showKnown and (n .. " recipes, " .. known .. " known by you") or (n .. " recipes you do not know yet")) ..
+    (M.PartnerHasData() and "" or "\n(partner list: open the book while grouped)") .. "|r")
+  f.modeBtn:SetText("Filter: " .. M.MODE_LABEL[S.mode])
   f.srcBtn:SetText("Source: " .. (S.src and M.TYPES[S.src].name or "Any"))
+  if f.known then f.known:SetChecked(showKnown) end
+  if M.tabs then M.tabs.Layout() end
+end
+
+function M.SetShowKnown(on)
+  S.mode = on and "all" or "missing"
+  S.offset = 0
+  M.Refresh()
 end
 
 function M.SetProfession(key)
   S.prof = (key == 0 or key == "all") and 0 or (PROF_BY_KEY[key] or S.prof)
   S.offset = 0
+  S.touched = true
   if M.tabs then M.tabs.Select(S.prof == 0 and "all" or M.PROFS[S.prof].key) end
 end
 
@@ -769,28 +925,137 @@ function M.SetSearch(text)
   M.Refresh()
 end
 
+function M.TurnPage(dir)
+  local page, pages = M.PageInfo()
+  local np = math.max(1, math.min(pages, page + dir))
+  if np == page then return false end
+  S.offset = (np - 1) * SPREAD
+  TurnSound()
+  M.Refresh()
+  return true
+end
+
+-- parchment page: always a plain parchment colour underneath, a built-in page texture over it when the client has it
+local function Parchment(f, x, y, w, h, path)
+  local base = f:CreateTexture(nil, "BACKGROUND")
+  base:SetColorTexture(0.87, 0.77, 0.57, 1)
+  base:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+  base:SetSize(w, h)
+  local tex = f:CreateTexture(nil, "BORDER")
+  local ok = pcall(tex.SetTexture, tex, path)
+  local id = ok and tex.GetTextureFileID and tex:GetTextureFileID()
+  if ok and (not tex.GetTextureFileID or (id and id ~= 0)) then
+    tex:SetAllPoints(base)
+    tex:SetAlpha(0.9)
+  else
+    tex:Hide()
+  end
+  return base
+end
+
+local function Serif(fs, size, fallback)
+  local ok, res = pcall(fs.SetFont, fs, "Fonts\\MORPHEUS.TTF", size, "")
+  if not ok or res == false then fs:SetFontObject(fallback or "GameFontNormal") end
+end
+
+local PW, PH = 350, 428         -- one page
+local LX, RX, PY = 24, 386, -40 -- left page x, right page x, top y
+
 local function BuildUI()
-  local f = UI.Panel("DuetRecipeBook", "Duet Recipe Book", { w = 600, h = 440, default = { "CENTER", "CENTER", 0, 0 }, label = "Recipe book" })
+  local f = UI.Panel("DuetRecipeBook", "Recipe Book", { w = 760, h = 500, default = { "CENTER", "CENTER", 0, 0 }, label = "Recipe book" })
   M.frame = f
   f:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "DuetRecipeBook") end
-  local defs = { { key = "all", label = "All" } }
-  for _, p in ipairs(M.PROFS) do defs[#defs + 1] = { key = p.key, label = p.tab } end
-  M.tabs = UI.Tabs(f, defs, function(key, user)
-    if user then
-      S.prof = key == "all" and 0 or PROF_BY_KEY[key]
-      S.offset = 0
-      M.Refresh()
-    end
-  end, { x = 8, y = -28, width = 584 })
-  M.tabs.Select("all")
+  -- dark leather cover
+  f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+                  tile = true, tileSize = 16, edgeSize = 24, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+  f:SetBackdropColor(0.20, 0.11, 0.06, 1)
+  f:SetBackdropBorderColor(0.45, 0.30, 0.15, 1)
+  f.title:ClearAllPoints()
+  f.title:SetPoint("TOP", f, "TOP", 0, -14)
+  f.title:SetJustifyH("CENTER")
+  Serif(f.title, 18)
+  f.title:SetTextColor(1, 0.82, 0.2)
 
-  local lbl = UI.Text(f, "small")
-  lbl:SetPoint("TOPLEFT", 12, -56)
-  lbl:SetText("Search:")
+  Parchment(f, LX, PY, PW, PH, "Interface\\Spellbook\\Spellbook-Page-1")
+  Parchment(f, RX, PY, PW, PH, "Interface\\Spellbook\\Spellbook-Page-2")
+  local spine = f:CreateTexture(nil, "ARTWORK")
+  spine:SetColorTexture(0.25, 0.14, 0.07, 0.9)
+  spine:SetPoint("TOPLEFT", f, "TOPLEFT", LX + PW, PY)
+  spine:SetSize(RX - LX - PW, PH)
+  local function Shadow(x, a)
+    local t = f:CreateTexture(nil, "ARTWORK")
+    t:SetColorTexture(0.25, 0.14, 0.07, a)
+    t:SetPoint("TOPLEFT", f, "TOPLEFT", x, PY)
+    t:SetSize(8, PH)
+  end
+  Shadow(LX + PW - 8, 0.18) Shadow(RX, 0.18)
+
+  -- bookmarks on the right edge
+  M.tabs = { buttons = {} }
+  local tabs = M.tabs
+  for i = 1, #M.PROFS + 1 do
+    local b = CreateFrame("Button", nil, f)
+    b:SetSize(118, 38)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints(b)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(26, 26)
+    b.icon:SetPoint("LEFT", 8, 0)
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.label:SetPoint("LEFT", 38, 0)
+    b.label:SetWidth(72)
+    b.label:SetJustifyH("LEFT")
+    b.star = b:CreateTexture(nil, "OVERLAY")
+    b.star:SetTexture("Interface\\COMMON\\ReputationStar")
+    b.star:SetTexCoord(0, 0.5, 0, 0.5)
+    b.star:SetSize(12, 12)
+    b.star:SetPoint("TOPRIGHT", -3, -3)
+    b:SetScript("OnClick", ns.Safe(function(self)
+      if not self.def then return end
+      S.touched = true
+      TurnSound()
+      tabs.Select(self.def.key, true)
+    end))
+    if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square") end
+    tabs.buttons[i] = b
+  end
+  function tabs.Layout()
+    local order = M.TabOrder()
+    tabs.order = order
+    for i, b in ipairs(tabs.buttons) do
+      local d = order[i]
+      b.def = d
+      if d then
+        local sel = d.idx == S.prof
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", f, "TOPRIGHT", sel and -4 or -10, -46 - (i - 1) * 41)
+        b.icon:SetTexture(d.idx > 0 and M.ProfIcon(d.idx) or "Interface\\Icons\\INV_Misc_Book_09")
+        b.label:SetText((sel and "|cffffd100" or "|cffe8d8b0") .. d.label .. "|r")
+        if sel then b.bg:SetColorTexture(0.60, 0.45, 0.22, 1) else b.bg:SetColorTexture(0.30, 0.17, 0.09, 1) end
+        b.star:SetShown(d.star and true or false)
+        b:Show()
+      else
+        b:Hide()
+      end
+    end
+  end
+  function tabs.Select(key, user)
+    tabs.current = key
+    S.prof = key == "all" and 0 or PROF_BY_KEY[key] or 0
+    if user then S.offset = 0 end
+    M.Refresh()
+  end
+
+  -- left page header: search + filters
+  local ink = function(fs) fs:SetTextColor(0.25, 0.15, 0.06) end
+  local lbl = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  lbl:SetPoint("TOPLEFT", LX + 14, PY - 14)
+  lbl:SetText("Search")
+  ink(lbl)
   f.search = CreateFrame("EditBox", "DuetRecipeBookSearch", f, "InputBoxTemplate")
-  f.search:SetSize(160, 18)
-  f.search:SetPoint("TOPLEFT", 58, -53)
+  f.search:SetSize(190, 18)
+  f.search:SetPoint("TOPLEFT", LX + 70, PY - 10)
   f.search:SetAutoFocus(false)
   f.search:SetMaxLetters(40)
   f.search:SetScript("OnTextChanged", ns.Safe(function(self)
@@ -799,44 +1064,69 @@ local function BuildUI()
   end))
   f.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  f.modeBtn = UI.Button(f, "Show: All", 150, 20, function() S.mode = Cycle(M.MODES, S.mode, 1) S.offset = 0 M.Refresh() end)
-  f.modeBtn:SetPoint("TOPLEFT", 240, -51)
+  f.known = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  f.known:SetSize(22, 22)
+  f.known:SetPoint("TOPLEFT", LX + 262, PY - 8)
+  f.known:SetScript("OnClick", ns.Safe(function(self) M.SetShowKnown(self:GetChecked() and true or false) end))
+  local kl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  kl:SetPoint("LEFT", f.known, "RIGHT", 0, 0)
+  kl:SetText("Show known")
+  ink(kl)
+  f.modeBtn = UI.Button(f, "Filter: Missing", 150, 20, function() S.mode = Cycle(M.MODES, S.mode, 1) S.offset = 0 M.Refresh() end)
+  f.modeBtn:SetPoint("TOPLEFT", LX + 14, PY - 38)
   f.srcBtn = UI.Button(f, "Source: Any", 150, 20, function()
-    local cur = S.src or "any"
-    local nxt = Cycle(SRC_CYCLE, cur, 1)
+    local nxt = Cycle(SRC_CYCLE, S.src or "any", 1)
     S.src = nxt ~= "any" and nxt or nil
     S.offset = 0
     M.Refresh()
   end)
-  f.srcBtn:SetPoint("TOPLEFT", 396, -51)
+  f.srcBtn:SetPoint("TOPLEFT", LX + 172, PY - 38)
 
-  local function Head(text, x)
-    local h = UI.Text(f, "small")
-    h:SetPoint("TOPLEFT", x, -78)
-    h:SetText("|cffffd100" .. text .. "|r")
-  end
-  Head("Recipe", 34) Head("Skill", 236) Head("Source", 286) Head("Known by", 500)
+  f.hint = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.hint:SetPoint("TOPLEFT", LX + 14, PY - 62)
+  f.hint:SetWidth(PW - 28)
+  f.hint:SetJustifyH("LEFT")
+  f.status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.status:SetPoint("TOPLEFT", RX + 14, PY - 14)
+  f.status:SetWidth(PW - 28)
+  f.status:SetJustifyH("LEFT")
+  f.empty = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.empty:SetPoint("TOPLEFT", LX + 14, PY - 150)
+  f.empty:SetWidth(PW - 28)
+  f.empty:SetJustifyH("CENTER")
 
   f.rows = {}
-  for i = 1, ROWS do
+  local RH = 44
+  for i = 1, SPREAD do
+    local left = i <= PER_PAGE
+    local k = left and i or i - PER_PAGE
     local row = CreateFrame("Button", nil, f)
-    row:SetSize(560, ROW_H - 2)
-    row:SetPoint("TOPLEFT", 10, -92 - (i - 1) * ROW_H)
+    row:SetSize(PW - 28, RH - 2)
+    row:SetPoint("TOPLEFT", f, "TOPLEFT", (left and LX or RX) + 14, PY - 84 - (k - 1) * RH)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(16, 16)
-    row.icon:SetPoint("LEFT", 4, 0)
-    row.name = UI.Text(row, "small")
-    row.name:SetPoint("LEFT", 26, 0)
-    row.name:SetWidth(200)
-    row.skill = UI.Text(row, "small")
-    row.skill:SetPoint("LEFT", 228, 0)
-    row.skill:SetWidth(48)
-    row.src = UI.Text(row, "small")
-    row.src:SetPoint("LEFT", 278, 0)
-    row.src:SetWidth(210)
-    row.who = UI.Text(row, "small")
-    row.who:SetPoint("LEFT", 490, 0)
-    row.who:SetWidth(70)
+    row.icon:SetSize(34, 34)
+    row.icon:SetPoint("TOPLEFT", 0, -3)
+    row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    row.name = row:CreateFontString(nil, "OVERLAY", "QuestFont")
+    row.name:SetPoint("TOPLEFT", 42, -2)
+    row.name:SetWidth(210)
+    row.name:SetJustifyH("LEFT")
+    row.skill = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.skill:SetPoint("TOPRIGHT", 0, -3)
+    row.skill:SetTextColor(0.35, 0.22, 0.08)
+    row.skill:SetJustifyH("RIGHT")
+    row.srcIcon = row:CreateTexture(nil, "ARTWORK")
+    row.srcIcon:SetSize(12, 12)
+    row.srcIcon:SetPoint("TOPLEFT", 42, -19)
+    row.src = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.src:SetPoint("TOPLEFT", 58, -18)
+    row.src:SetWidth(PW - 28 - 60)
+    row.src:SetJustifyH("LEFT")
+    row.src:SetTextColor(0.22, 0.14, 0.06)
+    row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.who:SetPoint("TOPLEFT", 42, -31)
+    row.who:SetWidth(PW - 28 - 44)
+    row.who:SetJustifyH("LEFT")
     if row.name.SetWordWrap then row.name:SetWordWrap(false) row.src:SetWordWrap(false) row.who:SetWordWrap(false) end
     if row.SetHighlightTexture then row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") end
     row:SetScript("OnEnter", ns.Safe(function(self) Tooltip(self) end))
@@ -849,29 +1139,22 @@ local function BuildUI()
     f.rows[i] = row
   end
 
-  f.slider = CreateFrame("Slider", "DuetRecipeBookScroll", f)
-  f.slider:SetOrientation("VERTICAL")
-  f.slider:SetSize(14, ROWS * ROW_H - 4)
-  f.slider:SetPoint("TOPRIGHT", -8, -94)
-  f.slider:SetMinMaxValues(0, 0)
-  f.slider:SetValueStep(1)
-  if f.slider.SetObeyStepOnDrag then f.slider:SetObeyStepOnDrag(true) end
-  if f.slider.SetThumbTexture then f.slider:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob") end
-  f.slider:SetScript("OnValueChanged", ns.Safe(function(self, v)
-    if self.updating then return end
-    v = math.floor((tonumber(v) or 0) + 0.5)
-    if v ~= S.offset then S.offset = v M.Refresh() end
-  end))
+  -- page numbers and turning
+  f.pageL = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.pageL:SetPoint("BOTTOM", f, "BOTTOMLEFT", LX + PW / 2, 40)
+  f.pageR = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.pageR:SetPoint("BOTTOM", f, "BOTTOMLEFT", RX + PW / 2, 40)
+  f.pageL:SetTextColor(0.25, 0.15, 0.06)
+  f.pageR:SetTextColor(0.25, 0.15, 0.06)
+  f.prev = UI.Button(f, "< Prev page", 90, 20, function() M.TurnPage(-1) end)
+  f.prev:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", LX + 12, 36)
+  f.next = UI.Button(f, "Next page >", 90, 20, function() M.TurnPage(1) end)
+  f.next:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", RX + PW - 12, 36)
   f:EnableMouseWheel(true)
-  f:SetScript("OnMouseWheel", ns.Safe(function(_, delta)
-    S.offset = S.offset - (delta > 0 and 3 or -3)
-    M.Refresh()
-  end))
+  f:SetScript("OnMouseWheel", ns.Safe(function(_, delta) M.TurnPage(delta > 0 and -1 or 1) end))
 
-  f.status = UI.Text(f, "small")
-  f.status:SetPoint("BOTTOMLEFT", 12, 12)
-  f.credit = UI.Text(f, "dim")
-  f.credit:SetPoint("BOTTOMRIGHT", -12, 12)
+  f.credit = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  f.credit:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
   f.credit:SetText("Data: LibCrafts (MIT) + Ackis Recipe List facts")
   f:SetScript("OnShow", ns.Safe(function() M.RequestPartner() M.Refresh() end))
   return f
@@ -883,10 +1166,14 @@ function M.Open(text)
   text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if text ~= "" then
     local pi = M.ProfIndexByName(text)
-    if pi then M.SetProfession(M.PROFS[pi].key) text = "" end
+    if pi then M.SetProfession(M.PROFS[pi].key) text = "" else S.prof = 0 S.touched = true end
     S.search = text
     S.offset = 0
     if M.frame.search then M.frame.search:SetText(text) end
+  end
+  if not S.touched and text == "" then -- first opening: start on the character's own first profession
+    local own = M.OwnProfs()
+    for pi = 1, #M.PROFS do if own[pi] then S.prof = pi break end end
   end
   M.frame:Show()
   M.RequestPartner()
@@ -902,7 +1189,7 @@ end
 ns.slash.book = Slash
 ns.slash.recipes = Slash
 ns.slash.ksiega = Slash
-table.insert(ns.help, { cat = "professions", text = "/duet book [search or profession] (recipes) - recipe book: every recipe, where to get it, who knows it" })
+table.insert(ns.help, { cat = "professions", text = "/duet book [search or profession] (recipes) - recipe book: recipes you do not know yet, where to get them, who knows them" })
 
 ---------------------------------------------------------------------------
 -- Events

@@ -188,24 +188,80 @@ check(A.sent > sentBefore, "RQ is answered")
 local bf = A.env.DuetRecipeBook
 check(bf ~= nil and Bk.frame == bf and not bf.shown, "book frame exists and starts hidden")
 check(A.ns.UI.byName.DuetRecipeBook ~= nil, "book window is in the position registry")
+check(Bk.state.mode == "missing", "default filter is missing-only")
 A.slash("book")
 check(bf.shown and bf.rows[1].rec ~= nil, "/duet book opens a filled list")
-check(bf.rows[1].name.text:find("|cff", 1, true) and bf.rows[1].src.text ~= "", "rows have a coloured name and a source text")
+check(Bk.state.prof == 1, "first opening starts on the character's own profession (Alchemy)")
+local anyKnown = false
+for _, rec in ipairs(Bk.state.list) do if (Bk.Who(rec)) then anyKnown = true end end
+check(not anyKnown and #Bk.state.list == #Bk.Filter(1, "", "all", nil) - 4, "default view lists only recipes I do not know")
+check(bf.rows[1].name.text:find("|cff", 1, true) and bf.rows[1].src.text ~= "" and bf.rows[1].skill.text:find("Skill", 1, true), "rows have a coloured name, skill and a source text")
+check(bf.title.text == "Recipe Book - Alchemy", "title names the profession")
+-- show known toggle
+bf.known.GetChecked = function() return true end
+bf.known.scripts.OnClick(bf.known)
+check(Bk.state.mode == "all" and #Bk.state.list == #Bk.Filter(1, "", "all", nil), "Show known toggle adds the known recipes")
+bf.known.GetChecked = function() return false end
+bf.known.scripts.OnClick(bf.known)
+check(Bk.state.mode == "missing" and #Bk.state.list == #Bk.Filter(1, "", "missing", nil), "Show known off again hides them")
+-- who knows it (partner / alt) is shown in green on the entry
+local bank = Bk.Index().bySpell[2331]
+check(Bk.WhoLine(bank) == "You, Bank know it", "alt known line (" .. tostring(Bk.WhoLine(bank)) .. ")")
+-- hint when a profession was never scanned
+A.env.GetProfessions = function() return 1, 2 end
+A.env.GetProfessionInfo = function(i) return i == 1 and "Alchemy" or "Blacksmithing" end
+-- bookmarks: own professions first
+local order = Bk.TabOrder()
+check(order[1].key == "all" and order[2].key == "Alchemy" and order[2].star and order[3].key == "Blacksmithing" and order[3].star, "own professions come first with a star")
+check(not order[#order].star, "other professions follow unstarred")
+check(Bk.HintFor(1) == nil, "no hint for a scanned profession")
+check(Bk.HintFor(2) == "Open your Blacksmithing window once so the book knows what you already have.", "hint for a profession without a scan")
+check(Bk.HintFor(6) == nil, "no hint for a profession the character does not have")
+Bk.SetProfession("Blacksmithing")
+Bk.Refresh()
+check(bf.hint.text:find("Open your Blacksmithing window once", 1, true), "hint is shown on the page")
+Bk.SetProfession("Alchemy")
+Bk.Refresh()
+check(bf.hint.text == "", "no hint on a scanned page")
+-- paging
+Bk.SetProfession("all")
+Bk.Refresh()
+local pg, pages, cnt = Bk.PageInfo()
+check(pg == 1 and pages == math.ceil(cnt / 14) and pages > 1, "paging: pages (" .. pages .. ")")
+check(#bf.rows == 14 and bf.rows[14].rec ~= nil and bf.pageL.text == "1" and bf.pageR.text == "2", "a spread shows 14 recipes and page numbers 1-2")
+local first = bf.rows[1].rec
+check(Bk.TurnPage(1) and Bk.state.offset == 14 and bf.rows[1].rec ~= first and bf.pageL.text == "3" and bf.pageR.text == "4", "next page turns to pages 3-4")
+check(Bk.TurnPage(-1) and Bk.state.offset == 0 and not Bk.TurnPage(-1), "prev page returns; cannot go below the first")
+bf.next.scripts.OnClick(bf.next)
+check(Bk.state.offset == 14, "Next button turns the page")
+bf.prev.scripts.OnClick(bf.prev)
+check(Bk.state.offset == 0, "Prev button turns back")
+Bk.state.offset = 14 * (pages + 5)
+Bk.Refresh()
+check(Bk.state.offset == (pages - 1) * 14, "offset is clamped to the last page")
+Bk.state.offset = 0
 A.slash("book")
 check(not bf.shown, "/duet book again closes it")
 A.slash("recipes lion")
-check(bf.shown and Bk.state.search == "lion" and Bk.state.list[1] and Bk.state.list[1].spell == 2329 and bf.rows[1].rec.spell == 2329, "/duet recipes <text> opens with the search applied")
+check(bf.shown and Bk.state.search == "lion" and Bk.state.prof == 0 and #Bk.state.list == 0, "/duet recipes <text> opens with the search applied (known recipes are hidden by default)")
+Bk.SetShowKnown(true)
+check(Bk.state.list[1] and Bk.state.list[1].spell == 2329 and bf.rows[1].rec.spell == 2329, "with Show known the searched recipe is listed")
+Bk.SetShowKnown(false)
 A.slash("ksiega alchemy")
 check(Bk.state.prof == 1 and Bk.state.search == "", "/duet ksiega <profession> selects the tab")
 A.slash("book blacksmithing")
 check(Bk.state.prof == 2, "profession by name")
+-- bookmark click
+local tb = Bk.tabs.buttons[2]
+check(tb.def and tb.def.key == "Alchemy", "first bookmark after All is my profession")
+tb.scripts.OnClick(tb)
+check(Bk.state.prof == 1, "clicking a bookmark selects the profession")
 -- controls
-local start = #Bk.state.list
 bf.modeBtn.scripts.OnClick(bf.modeBtn)
-check(Bk.state.mode == "missing" and bf.modeBtn.text == "Show: Missing", "mode button cycles")
+check(Bk.state.mode == "mine" and bf.modeBtn.text == "Filter: Known by me", "filter button cycles")
 bf.modeBtn.scripts.OnClick(bf.modeBtn)
-check(Bk.state.mode == "mine", "mode button cycles again")
-Bk.state.mode = "all"
+check(Bk.state.mode == "partner", "filter button cycles again")
+Bk.state.mode = "missing"
 bf.srcBtn.scripts.OnClick(bf.srcBtn)
 check(Bk.state.src == "T" and bf.srcBtn.text == "Source: Trainer", "source button cycles")
 Bk.state.src = nil
@@ -216,9 +272,9 @@ check(Bk.state.search == "plans", "typing in the search box filters")
 Bk.state.search, Bk.state.prof = "", 0
 Bk.Refresh()
 bf.scripts.OnMouseWheel(bf, -1)
-check(Bk.state.offset == 3, "mouse wheel scrolls")
+check(Bk.state.offset == 14, "mouse wheel turns the page")
 bf.scripts.OnMouseWheel(bf, 1) bf.scripts.OnMouseWheel(bf, 1)
-check(Bk.state.offset == 0, "scroll offset never goes below zero")
+check(Bk.state.offset == 0, "page offset never goes below zero")
 -- tooltip + shift-click
 local row = bf.rows[1]
 row.scripts.OnEnter(row)
