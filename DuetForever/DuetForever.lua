@@ -311,7 +311,20 @@ local function ShowPing(from, kind)
   BigText(from .. ": " .. txt)
   Sound()
 end
-local lastPingFeedback = 0
+local lastPingFeedback, whisperHinted = 0, false
+-- fallback for a partner without the addon (or blocked addon chat): whisper, else party chat
+local function PingWhisper(kind)
+  local who = P.name or DB.partner
+  local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+  if not send then return false end
+  local text = "[Duet] " .. PINGS[kind]
+  local ok = pcall(send, text, who and "WHISPER" or "PARTY", nil, who)
+  if ok and not whisperHinted then
+    whisperHinted = true
+    Print("Your partner has no Duet Forever (or addon chat is blocked): pings go as a chat whisper instead.")
+  end
+  return ok
+end
 local function Ping(kind)
   kind = ns.PingAlias[kind] or kind
   if not PINGS[kind] then Print("Unknown ping. Available: wait, ready, mana, come, pull, innervate, sos") return end
@@ -320,6 +333,7 @@ local function Ping(kind)
     return
   end
   Enqueue("PG^" .. Clean(ns.PingWire[kind] or kind), true)                          -- pings jump the queue
+  if not P.version or ChatLocked() then PingWhisper(kind) end                         -- no addon answer: whisper too
   -- feedback for the sender
   local who = (P.name or DB.partner or "partner")
   UIErrorsFrame:AddMessage("Sent to " .. who .. ": " .. PINGS[kind], 0.4, 0.8, 1)
@@ -541,6 +555,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
         helloReplyPending = false
         lastHelloReply = GetTime()
         Send("HI", VERSION, myClass, "0") SendStatus(true) SyncGoals()
+        if ns.Spec then ns.Spec.SendMine() end
       end
       local wait = 10 - (GetTime() - lastHelloReply)
       if wait > 0 then helloReplyPending = true C_Timer.After(wait, Reply) else Reply() end
@@ -898,10 +913,14 @@ function RefreshUI()
   F.extra:SetPoint("TOPLEFT", 10, -F.topOffset)
   F.extra:SetPoint("RIGHT", -10, 0)
   F.bottomPad = duet and 34 or 10
+  if ns.GamePings then
+    ns.GamePings.Update(duet)
+    if duet and ns.GamePings.Wanted() then F.bottomPad = 56 end
+  end
   local name = unit and UnitName(unit) or DB.partner or P.name
   if IsSecret(name) then name = PartnerName() end
   if not duet then
-    local classLabel = ({ PALADIN = "Paladin", DRUID = "Feral druid" })[myClass] or ""
+    local classLabel = (ns.Spec and ns.Spec.mine and ns.Spec.Title(ns.Spec.mine)) or ({ PALADIN = "Paladin", DRUID = "Feral druid" })[myClass] or ""
     F.title:SetText("Solo: " .. ClassColor(myClass) .. myName .. "|r |cff888888" .. classLabel .. "|r")
   elseif name then
     local class
@@ -917,7 +936,8 @@ function RefreshUI()
     else
       status = " |cff888888not in party|r"
     end
-    F.title:SetText("Duet: " .. ClassColor(class) .. name .. "|r" .. status)
+    local sp = ns.Spec and ns.Spec.partner and ns.Spec.Title(ns.Spec.partner)
+    F.title:SetText("Duet: " .. ClassColor(class) .. name .. "|r" .. (sp and (" - " .. sp) or "") .. status)
   else
     F.title:SetText("Duet: invite your partner to the party")
   end
@@ -1468,7 +1488,7 @@ local blessPending = false
 local function BlessingFor(unit)
   local key
   if unit == "player" then key = "SELF" else key = select(2, UnitClass(unit)) end
-  local choice = (CDB.bless and CDB.bless[key]) or BLESS_DEFAULT[key] or "might"
+  local choice = (CDB.bless and CDB.bless[key]) or (unit ~= "player" and ns.Spec and ns.Spec.BlessFor and ns.Spec.BlessFor(unit)) or BLESS_DEFAULT[key] or "might"
   if not Knows(BLESS[choice]) then choice = "might" end
   return choice, BLESS[choice]
 end
@@ -1583,7 +1603,7 @@ local shiftStatusPending = false
 local function Hello()
   helloScheduled = false
   -- goals are sent in reply to the partner's HI, once we know their version
-  if IsInGroup() then Send("HI", VERSION, myClass, "1") SendStatus(true) end
+  if IsInGroup() then Send("HI", VERSION, myClass, "1") SendStatus(true) if ns.Spec then ns.Spec.SendMine() end end
 end
 local function ScheduleHello()
   if helloScheduled then return end
@@ -1824,3 +1844,4 @@ ns.DB = function() return DB end
 ns.CDB = function() return CDB end
 ns.MyMap, ns.MapPos = MyMap, MapPos
 ns.Frame = F
+ns.MarkDirty = MarkDirty

@@ -79,7 +79,7 @@ local function ItemStats(link)
 end
 
 local function Score(class, link)
-  local w, st = WEIGHTS[class], ItemStats(link)
+  local w, st = (ns.Spec and ns.Spec.Weights and ns.Spec.Weights(class)) or WEIGHTS[class], ItemStats(link)
   if not w or not st then return 0 end
   local sc = 0
   for k, v in pairs(st) do if w[k] and type(v) == "number" then sc = sc + w[k] * v end end

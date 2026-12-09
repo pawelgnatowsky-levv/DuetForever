@@ -12,4 +12,6 @@ Field.lua
 Farm.lua
 Dungeon.lua
 ProfCD.lua
+GamePing.lua
+Spec.lua
 Options.lua

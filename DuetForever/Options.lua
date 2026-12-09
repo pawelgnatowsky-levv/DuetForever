@@ -36,6 +36,7 @@ local SPECS = {
   spec("Seal timer", "PALADIN", CDB, "sealTimer", true, "sealtimer", true),
   spec("Sound 5 s before the seal ends", "PALADIN", CDB, "sealSound", false, "sealtimer sound", false),
   spec("Blessing button", "PALADIN", CDB, "blessBtn", true, "blessbtn", false),
+  spec("Game ping buttons (no addon needed)", nil, DB, "gamePings", true, "gamepings", true),
   spec("Cat/bear form mana bar", "DRUID", CDB, "catMana", true, "catmana", true),
 }
 
