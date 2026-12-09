@@ -1,8 +1,8 @@
--- Duet Forever: nawigacja w lochach 35-50 dla tanka
--- Gra nie podaje pozycji w instancjach, wiec etap trasy ustalamy z tego, co widac:
--- zabici bossowie (ENCOUNTER_END / BOSS_KILL / smierc celu), nazwa podstrefy (GetSubZoneText),
--- a do tego przyciski "Dalej" / "Wstecz". Lochy bez gotowej trasy (np. nowe w Forever)
--- addon NAGRYWA za pierwszym razem i przy nastepnym wejsciu prowadzi juz po nagranej trasie.
+-- Duet Forever: dungeon navigation for levels 35-50 (tank)
+-- The game gives no position inside instances, so we infer the route stage from what is visible:
+-- killed bosses (ENCOUNTER_END / BOSS_KILL / target death), subzone name (GetSubZoneText),
+-- plus "Next" / "Back" buttons. Dungeons without a ready route (e.g. new ones in Forever)
+-- are RECORDED the first time, and on the next visit the addon guides along the recorded route.
 local _, ns = ...
 if not ns or not ns.handlers then return end
 
@@ -11,84 +11,84 @@ ns.Dungeon = Dg
 local Print, IsSecret = ns.Print, ns.IsSecret
 
 ---------------------------------------------------------------------------
--- Trasy (instanceID z GetInstanceInfo). Kroki: boss = nazwa bossa, hint = wskazowka.
--- Wskazowki sa ogolne (z pamieci o klasycznych lochach): kazdy krok mozna poprawic
--- komenda /duet loch notatka <tekst>, a notatka trafia tez do partnera.
+-- Routes (instanceID from GetInstanceInfo). Steps: boss = boss name, hint = tip.
+-- Tips are generic (from memory of the classic dungeons): any step can be amended
+-- with /duet dungeon note <text>, and the note is also sent to the partner.
 ---------------------------------------------------------------------------
 local ROUTES = {
-  [189] = { -- Scarlet Monastery (cztery skrzydla: wybierz /duet loch skrzydlo)
+  [189] = { -- Scarlet Monastery (four wings: choose with /duet dungeon wing)
     name = "Scarlet Monastery",
     wings = {
       library = { name = "Library (33-40)", steps = {
-        { hint = "Od wejscia prosto przez ogrod kaplicy (Chapel Gardens), pulluj po 2-3 moby." },
-        { boss = "Houndmaster Loksey", hint = "Kruzganek mysliwych (Huntsman's Cloister): Loksey z psami. Psy najpierw zbierz na siebie." },
-        { hint = "Dalej przez galerie (Gallery of Treasures). Duze grupy, pulluj do zakretu." },
-        { boss = "Arcanist Doan", hint = "Biblioteka (Athenaeum). Doan robi Detonation: przy 50% HP odbiegnij od niego." },
+        { hint = "From the entrance straight through the Chapel Gardens, pull 2-3 mobs at a time." },
+        { boss = "Houndmaster Loksey", hint = "Huntsman's Cloister: Loksey with his dogs. Pick up the dogs first." },
+        { hint = "On through the Gallery of Treasures. Big groups, pull them back to the corner." },
+        { boss = "Arcanist Doan", hint = "Athenaeum. Doan casts Detonation: run away from him at 50% HP." },
       } },
       armory = { name = "Armory (35-43)", steps = {
-        { hint = "Plac treningowy (Training Grounds): duzo patroli, czekaj na przejscia." },
-        { hint = "Zbrojownia (Footman's / Crusader's Armory). Kazda sala to 2-3 pulle." },
-        { boss = "Herod", hint = "Hala Czempionow: Herod robi Whirlwind, odsun sie z melee na czas wiru. Po jego smierci fala trainees: stancie w drzwiach." },
+        { hint = "Training Grounds: lots of patrols, wait for them to pass." },
+        { hint = "Footman's / Crusader's Armory. Each hall is 2-3 pulls." },
+        { boss = "Herod", hint = "Hall of Champions: Herod uses Whirlwind, step out of melee while it spins. After he dies a wave of trainees comes: hold the doorway." },
       } },
       cathedral = { name = "Cathedral (37-45)", steps = {
-        { hint = "Ogrod przed katedra: pulluj patrole po kolei, nie wchodz za szybko na schody." },
-        { hint = "Katedra: czysc lawki z obu stron zanim podejdziesz do oltarza." },
-        { boss = "Scarlet Commander Mograine", hint = "Mograine na srodku. Po jego smierci przybiega Whitemane." },
-        { boss = "High Inquisitor Whitemane", hint = "Whitemane wskrzesza Mograine'a: tankuj oboje, bij Whitemane." },
+        { hint = "Garden outside the cathedral: pull patrols one by one, do not rush up the stairs." },
+        { hint = "Cathedral: clear the pews on both sides before approaching the altar." },
+        { boss = "Scarlet Commander Mograine", hint = "Mograine stands in the middle. Whitemane arrives after he dies." },
+        { boss = "High Inquisitor Whitemane", hint = "Whitemane resurrects Mograine: tank both, kill Whitemane." },
       } },
       graveyard = { name = "Graveyard (28-38)", steps = {
-        { boss = "Interrogator Vishas", hint = "Prosto korytarzem cmentarza." },
-        { boss = "Bloodmage Thalnos", hint = "Na koncu krypty." },
+        { boss = "Interrogator Vishas", hint = "Straight down the graveyard corridor." },
+        { boss = "Bloodmage Thalnos", hint = "At the end of the crypt." },
       } },
     },
   },
   [129] = { name = "Razorfen Downs (35-44)", steps = {
-    { hint = "Od wejscia w dol po kolcach. Pulluj ostroznie, mobki rzucaja choroby." },
-    { boss = "Tuten'kash", hint = "Gong: po uderzeniu fale pajakow, potem Tuten'kash. Stancie przy gongu." },
-    { boss = "Mordresh Fire Eye", hint = "Spiralna sciezka w dol. Mordresh to caster: przerwij mu czary albo zbij go za rog (LoS)." },
-    { boss = "Glutton", hint = "Dalej korytarzem. Glutton leczy sie przy 15%: dobij go szybko." },
-    { boss = "Amnennar the Coldbringer", hint = "Na samym koncu, w gore. Frost Nova i dodatki przy 50%: tank zbiera dodatki." },
+    { hint = "Down the thorny path from the entrance. Pull carefully, the mobs cast diseases." },
+    { boss = "Tuten'kash", hint = "Gong: after striking it, waves of spiders come, then Tuten'kash. Hold position at the gong." },
+    { boss = "Mordresh Fire Eye", hint = "Spiral path down. Mordresh is a caster: interrupt his spells or pull him around a corner (LoS)." },
+    { boss = "Glutton", hint = "Onward down the corridor. Glutton heals at 15%: finish him quickly." },
+    { boss = "Amnennar the Coldbringer", hint = "At the very end, upward. Frost Nova and adds at 50%: the tank picks up the adds." },
   } },
   [70] = { name = "Uldaman (37-47)", steps = {
-    { boss = "Revelosh", hint = "Jeszcze przed wejsciem (jaskinia w Badlands). Przerywaj Chain Lightning." },
-    { boss = "Baelog", hint = "Zaginieni krasnoludowie (The Lost Dwarves): trzech na raz, zbierz ich w jednym miejscu." },
-    { hint = "Dalej korytarzem do sali z posagami. Przed Ironaya otworz drzwi platformy (Shaft of Shadows)." },
-    { boss = "Ironaya", hint = "Ironaya: Knockaway, stoj plecami do sciany." },
-    { boss = "Obsidian Sentinel", hint = "Sentinel tworzy kopie przy kazdych 20% HP: zabijaj kopie od razu." },
-    { boss = "Ancient Stone Keeper", hint = "Keeper zostawia burze piasku (Sand Storms): odsun sie z nich." },
-    { boss = "Galgann Firehammer", hint = "Galgann robi Fire Nova: melee odsuwa sie, kiedy rzuca." },
-    { boss = "Grimlok", hint = "Grimlok + basiliski. Basiliski najpierw." },
-    { boss = "Archaedas", hint = "Komnata Khaz'mul: Archaedas budzi straznikow. Zabij najpierw mniejsze posagi albo trzymaj je z dala od healera." },
+    { boss = "Revelosh", hint = "Before the entrance (cave in the Badlands). Interrupt Chain Lightning." },
+    { boss = "Baelog", hint = "The Lost Dwarves: three at once, gather them in one spot." },
+    { hint = "On down the corridor to the hall of statues. Before Ironaya, open the platform door (Shaft of Shadows)." },
+    { boss = "Ironaya", hint = "Ironaya: Knockaway, stand with your back to the wall." },
+    { boss = "Obsidian Sentinel", hint = "Sentinel splits off copies every 20% HP: kill the copies right away." },
+    { boss = "Ancient Stone Keeper", hint = "Keeper leaves Sand Storms: move out of them." },
+    { boss = "Galgann Firehammer", hint = "Galgann uses Fire Nova: melee steps away while he casts." },
+    { boss = "Grimlok", hint = "Grimlok + basilisks. Basilisks first." },
+    { boss = "Archaedas", hint = "Khaz'mul chamber: Archaedas wakes the guardians. Kill the smaller statues first or keep them away from the healer." },
   } },
   [209] = { name = "Zul'Farrak (40-50)", steps = {
-    { boss = "Antu'sul", hint = "Lewo od wejscia, w gore do Sul'lithuz. Antu'sul przyzywa basiliski: zbierz je na siebie." },
-    { boss = "Theka the Martyr", hint = "Swiatynia na prawo. Theka zamienia sie w zuka (odpornosc fizyczna): wtedy magia." },
-    { boss = "Witch Doctor Zum'rah", hint = "Cmentarz: zombie wychodza z grobow. Pulluj Zum'raha na schody." },
-    { boss = "Nekrum Gutchewer", hint = "Schody (Pyramid event): uwolnij wiezniow, potem fale trolli. Trzymaj gore schodow." },
-    { boss = "Hydromancer Velratha", hint = "Basen na zachodzie. Gahz'rilla tylko z mlotkiem (Mallet of Zul'Farrak)." },
-    { boss = "Chief Ukorz Sandscalp", hint = "Na gorze piramidy, z Ruuzlu. Ukorz robi Cleave: obroc go od grupy." },
+    { boss = "Antu'sul", hint = "Left of the entrance, up to Sul'lithuz. Antu'sul summons basilisks: pick them up." },
+    { boss = "Theka the Martyr", hint = "Temple to the right. Theka turns into a beetle (physical immunity): use magic then." },
+    { boss = "Witch Doctor Zum'rah", hint = "Graveyard: zombies rise from the graves. Pull Zum'rah to the stairs." },
+    { boss = "Nekrum Gutchewer", hint = "Stairs (Pyramid event): free the prisoners, then waves of trolls come. Hold the top of the stairs." },
+    { boss = "Hydromancer Velratha", hint = "Pool in the west. Gahz'rilla only with the Mallet of Zul'Farrak." },
+    { boss = "Chief Ukorz Sandscalp", hint = "On top of the pyramid, with Ruuzlu. Ukorz uses Cleave: face him away from the group." },
   } },
   [349] = { name = "Maraudon (41-50)", steps = {
-    { hint = "Wybierz skrzydlo: fioletowe (lewe) albo pomaranczowe (prawe). Wewnetrzne po obu." },
-    { boss = "Noxxion", hint = "Fioletowe skrzydlo: Noxxion dzieli sie na male slizgi, zbierz je." },
-    { boss = "Razorlash", hint = "Pomaranczowe skrzydlo: Razorlash na sciezce, Cleave." },
-    { boss = "Lord Vyletongue", hint = "Koniec fioletowego skrzydla. Ucieka i blinkuje: trzymaj go przy scianie." },
-    { boss = "Tinkerer Gizlock", hint = "Wnetrze (Inner Maraudon): Gizlock rzuca bomby, rozstawcie sie." },
-    { boss = "Celebras the Cursed", hint = "Sala Celebrasa: Wrath + Entangling Roots." },
-    { boss = "Landslide", hint = "Landslide: Knockaway, stoj przy scianie." },
-    { boss = "Rotgrip", hint = "Pod woda/w jeziorze: Rotgrip w wodzie, wyciagnij go na brzeg." },
-    { boss = "Princess Theradras", hint = "Ostatni boss: Knockback i Dust Field. Tank plecami do sciany." },
+    { hint = "Pick a wing: purple (left) or orange (right). The inner part is behind both." },
+    { boss = "Noxxion", hint = "Purple wing: Noxxion splits into small slimes, pick them up." },
+    { boss = "Razorlash", hint = "Orange wing: Razorlash on the path, Cleave." },
+    { boss = "Lord Vyletongue", hint = "End of the purple wing. He runs and blinks: keep him against the wall." },
+    { boss = "Tinkerer Gizlock", hint = "Inner Maraudon: Gizlock throws bombs, spread out." },
+    { boss = "Celebras the Cursed", hint = "Celebras' hall: Wrath + Entangling Roots." },
+    { boss = "Landslide", hint = "Landslide: Knockaway, stand by the wall." },
+    { boss = "Rotgrip", hint = "In the lake: Rotgrip stays in the water, pull him to the shore." },
+    { boss = "Princess Theradras", hint = "Final boss: Knockback and Dust Field. Tank with back to the wall." },
   } },
   [109] = { name = "Sunken Temple (46-54)", steps = {
-    { hint = "Krag posagow na gornym pietrze otwiera Atal'alarion (opcjonalnie)." },
-    { boss = "Jammal'an the Prophet", hint = "Srodkowa platforma po trolach z balkonow." },
-    { boss = "Morphaz", hint = "Smoki na dole: Morphaz, potem Hazzas." },
-    { boss = "Shade of Eranikus", hint = "Eranikus: Deep Slumber. Ostatni boss tej trasy." },
+    { hint = "The statue circle on the upper floor opens Atal'alarion (optional)." },
+    { boss = "Jammal'an the Prophet", hint = "Middle platform, after the trolls on the balconies." },
+    { boss = "Morphaz", hint = "Dragons below: Morphaz, then Hazzas." },
+    { boss = "Shade of Eranikus", hint = "Eranikus: Deep Slumber. Last boss of this route." },
   } },
 }
 
 ---------------------------------------------------------------------------
--- Stan
+-- State
 ---------------------------------------------------------------------------
 local cur = { id = nil, route = nil, step = 1, recording = false, rec = nil }
 
@@ -102,8 +102,8 @@ end
 local function DungeonDB()
   local db = ns.DB()
   if not db then return nil end
-  db.routes = db.routes or {}   -- nagrane trasy: [instanceID] = { name, steps = {...} }
-  db.notes = db.notes or {}     -- notatki: ["id:step"] = tekst
+  db.routes = db.routes or {}   -- recorded routes: [instanceID] = { name, steps = {...} }
+  db.notes = db.notes or {}     -- notes: ["id:step"] = text
   return db
 end
 
@@ -123,7 +123,7 @@ function Dg.Current()
 end
 
 ---------------------------------------------------------------------------
--- Postep: bossowie i podstrefy
+-- Progress: bosses and subzones
 ---------------------------------------------------------------------------
 local function NormBoss(s) return s and tostring(s):lower():gsub("[^%a]", "") or "" end
 
@@ -134,10 +134,10 @@ local function Advance(to, why)
   if to == cur.step then return end
   cur.step = to
   if to > #steps then
-    ns.BigText("|cff40ff40Koniec trasy lochu!|r")
+    ns.BigText("|cff40ff40End of the dungeon route!|r")
   else
     local s = steps[to]
-    ns.BigText("|cffffd100Dalej: " .. (s.boss or s.sub or "nastepny pull") .. "|r")
+    ns.BigText("|cffffd100Next: " .. (s.boss or s.sub or "next pull") .. "|r")
   end
   if why and IsInGroup() then ns.Enqueue("DS^" .. cur.id .. "^" .. cur.step) end
   Dg.Refresh()
@@ -145,7 +145,7 @@ end
 
 local function OnBossDown(bossName)
   if not bossName or IsSecret(bossName) then return end
-  -- nagrywanie: kazdy boss to nowy krok
+  -- recording: every boss is a new step
   if cur.recording and cur.rec then
     table.insert(cur.rec.steps, { boss = bossName, sub = GetSubZoneText and GetSubZoneText() or nil, hint = "" })
   end
@@ -167,7 +167,7 @@ local function OnSubZone()
   lastSub = sub
   if cur.recording and cur.rec then
     local last = cur.rec.steps[#cur.rec.steps]
-    if not last or last.sub ~= sub then table.insert(cur.rec.steps, { sub = sub, hint = "Wejscie do: " .. sub }) end
+    if not last or last.sub ~= sub then table.insert(cur.rec.steps, { sub = sub, hint = "Entering: " .. sub }) end
   end
   local steps = Dg.Current()
   if not steps then return end
@@ -177,7 +177,7 @@ local function OnSubZone()
 end
 
 ---------------------------------------------------------------------------
--- Wejscie / wyjscie z lochu
+-- Entering / leaving a dungeon
 ---------------------------------------------------------------------------
 local function Enter()
   local id, name = InstanceID()
@@ -185,7 +185,7 @@ local function Enter()
   if not id then
     if cur.recording and cur.rec and #cur.rec.steps > 0 then
       db.routes[cur.id] = cur.rec
-      Print("Zapisano trase lochu " .. (cur.rec.name or "?") .. " (" .. #cur.rec.steps .. " krokow). Nastepnym razem poprowadze.")
+      Print("Saved the dungeon route " .. (cur.rec.name or "?") .. " (" .. #cur.rec.steps .. " steps). I will guide you next time.")
     end
     cur = { step = 1 }
     Dg.Refresh()
@@ -199,10 +199,10 @@ local function Enter()
   if not cur.route then
     cur.recording = true
     cur.rec = { name = name, steps = {} }
-    Print("Nie znam trasy " .. (name or "tego lochu") .. ". Nagrywam: bossowie i podstrefy po kolei. Notatki: /duet loch notatka <tekst>")
+    Print("I do not know the route for " .. (name or "this dungeon") .. ". Recording bosses and subzones in order. Notes: /duet dungeon note <text>")
   else
     local _, rname = StepsOf(cur.route, cur.wing)
-    Print("Trasa lochu: " .. (rname or name) .. ". Panel: /duet loch")
+    Print("Dungeon route: " .. (rname or name) .. ". Panel: /duet dungeon")
   end
   lastSub = nil
   Dg.Refresh()
@@ -222,7 +222,7 @@ ns.handlers.DN = function(a)
 end
 
 ---------------------------------------------------------------------------
--- Panel lochu (styl jak panel Duet)
+-- Dungeon panel (same style as the Duet panel)
 ---------------------------------------------------------------------------
 local P
 local function CreatePanel()
@@ -274,8 +274,8 @@ local function CreatePanel()
     b:SetScript("OnClick", fn)
     return b
   end
-  P.back = Btn("Wstecz", 8, function() Advance(cur.step - 1, true) end)
-  P.fwd = Btn("Dalej", 70, function() Advance(cur.step + 1, true) end)
+  P.back = Btn("Back", 8, function() Advance(cur.step - 1, true) end)
+  P.fwd = Btn("Next", 70, function() Advance(cur.step + 1, true) end)
   P.rec = P:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   P.rec:SetPoint("BOTTOMRIGHT", -10, 12)
   P:Hide()
@@ -290,38 +290,38 @@ function Dg.Refresh()
   local steps, name = Dg.Current()
   if cur.recording then
     local n = cur.rec and #cur.rec.steps or 0
-    P.title:SetText("|cffffd100" .. ((cur.rec and cur.rec.name) or "Loch") .. "|r")
+    P.title:SetText("|cffffd100" .. ((cur.rec and cur.rec.name) or "Dungeon") .. "|r")
     P.progress:SetMinMaxValues(0, 1) P.progress:SetValue(0)
-    P.now:SetText("Nagrywam trase")
-    P.hint:SetText("Zapisuje bossow i podstrefy po kolei (" .. n .. "). Po wyjsciu z lochu trasa bedzie gotowa.")
-    P.nextLine:SetText("Notatka do kroku: /duet loch notatka <tekst>")
+    P.now:SetText("Recording route")
+    P.hint:SetText("Saving bosses and subzones in order (" .. n .. "). The route is ready once you leave the dungeon.")
+    P.nextLine:SetText("Step note: /duet dungeon note <text>")
     P.rec:SetText("|cffff4040REC|r")
     P:SetHeight(150)
     return
   end
   P.rec:SetText("")
   local total = steps and #steps or 0
-  P.title:SetText("|cffffd100" .. (name or "Loch") .. "|r  |cff888888krok " .. math.min(cur.step, total) .. "/" .. total .. "|r")
+  P.title:SetText("|cffffd100" .. (name or "Dungeon") .. "|r  |cff888888step " .. math.min(cur.step, total) .. "/" .. total .. "|r")
   P.progress:SetMinMaxValues(0, math.max(total, 1))
   P.progress:SetValue(cur.step - 1)
   local s = steps and steps[cur.step]
   if not s then
-    P.now:SetText("|cff40ff40Trasa skonczona|r")
-    P.hint:SetText("Wszyscy bossowie z trasy pokonani.")
+    P.now:SetText("|cff40ff40Route finished|r")
+    P.hint:SetText("All bosses on the route defeated.")
     P.nextLine:SetText("")
   else
-    P.now:SetText(s.boss and ("Boss: " .. s.boss) or (s.sub and ("Idz do: " .. s.sub)) or "Nastepne pulle")
+    P.now:SetText(s.boss and ("Boss: " .. s.boss) or (s.sub and ("Go to: " .. s.sub)) or "Next pulls")
     local note = db.notes[cur.id .. ":" .. (cur.wing or "") .. ":" .. cur.step]
-    P.hint:SetText((s.hint or "") .. (note and ("\n|cff66ccffNotatka: " .. note .. "|r") or ""))
+    P.hint:SetText((s.hint or "") .. (note and ("\n|cff66ccffNote: " .. note .. "|r") or ""))
     local n = steps[cur.step + 1]
-    P.nextLine:SetText(n and ("Potem: " .. (n.boss or n.sub or "dalsze pulle")) or "Potem: koniec trasy")
+    P.nextLine:SetText(n and ("Then: " .. (n.boss or n.sub or "more pulls")) or "Then: end of route")
   end
   local h = 70 + (P.now:GetStringHeight() or 16) + (P.hint:GetStringHeight() or 30) + (P.nextLine:GetStringHeight() or 12)
   P:SetHeight(math.max(140, h))
 end
 
 ---------------------------------------------------------------------------
--- Zdarzenia
+-- Events
 ---------------------------------------------------------------------------
 local wasDead
 local ev = CreateFrame("Frame")
@@ -341,7 +341,7 @@ end))
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
                      "ENCOUNTER_END", "BOSS_KILL" }) do pcall(ev.RegisterEvent, ev, e) end
 
--- smierc celu: zapasowe wykrycie bossa (gdy ENCOUNTER_END nie przyjdzie)
+-- target death: fallback boss detection (when ENCOUNTER_END never arrives)
 local ticker = CreateFrame("Frame")
 local acc = 0
 ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
@@ -369,20 +369,21 @@ table.insert(ns.onLoad, function()
   CreatePanel()
 end)
 
-ns.slash.loch = function(rest)
+ns.slash.dungeon = function(rest)
   local cdb = ns.CDB()
   local cmd, arg = (rest or ""):match("^(%S*)%s*(.-)$")
   cmd = (cmd or ""):lower()
-  if cmd == "dalej" then Advance(cur.step + 1, true)
-  elseif cmd == "wstecz" then Advance(cur.step - 1, true)
-  elseif cmd == "skrzydlo" then
+  if cmd == "dalej" then cmd = "next" elseif cmd == "wstecz" then cmd = "back" elseif cmd == "skrzydlo" then cmd = "wing"
+  elseif cmd == "notatka" then cmd = "note" elseif cmd == "lista" then cmd = "list" elseif cmd == "nagraj" then cmd = "record" end
+  if cmd == "next" then Advance(cur.step + 1, true)
+  elseif cmd == "back" then Advance(cur.step - 1, true)
+  elseif cmd == "wing" then
     local w = arg:lower()
-    local map = { library = "library", biblioteka = "library", armory = "armory", zbrojownia = "armory",
-                  cathedral = "cathedral", katedra = "cathedral", graveyard = "graveyard", cmentarz = "graveyard" }
-    if map[w] then cdb.smWing = map[w] cur.wing = map[w] cur.step = 1 Print("Skrzydlo Scarlet Monastery: " .. map[w]) Dg.Refresh()
-    else Print("Skrzydla: library, armory, cathedral, graveyard") end
-  elseif cmd == "notatka" then
-    if not cur.id then Print("Notatki dzialaja w lochu.") return end
+    local map = { library = "library", armory = "armory", cathedral = "cathedral", graveyard = "graveyard" }
+    if map[w] then cdb.smWing = map[w] cur.wing = map[w] cur.step = 1 Print("Scarlet Monastery wing: " .. map[w]) Dg.Refresh()
+    else Print("Wings: library, armory, cathedral, graveyard") end
+  elseif cmd == "note" then
+    if not cur.id then Print("Notes only work inside a dungeon.") return end
     local key = cur.id .. ":" .. (cur.wing or "") .. ":" .. cur.step
     local db = DungeonDB()
     db.notes[key] = ns.Utf8Cut(ns.Clean(arg), 180)
@@ -391,24 +392,25 @@ ns.slash.loch = function(rest)
       if last then last.hint = db.notes[key] end
     end
     if IsInGroup() then ns.Enqueue("DN^" .. key .. "^" .. db.notes[key]) end
-    Print("Notatka zapisana dla kroku " .. cur.step)
+    Print("Note saved for step " .. cur.step)
     Dg.Refresh()
-  elseif cmd == "lista" then
+  elseif cmd == "list" then
     for id, r in pairs(ROUTES) do Print(id .. ": " .. (r.name or "?")) end
-    for id, r in pairs(DungeonDB().routes) do Print(id .. ": " .. (r.name or "?") .. " (nagrana)") end
-  elseif cmd == "nagraj" then
-    if not cur.id then Print("Wejdz do lochu.") return end
+    for id, r in pairs(DungeonDB().routes) do Print(id .. ": " .. (r.name or "?") .. " (recorded)") end
+  elseif cmd == "record" then
+    if not cur.id then Print("Enter a dungeon first.") return end
     cur.recording = true cur.rec = { name = select(2, InstanceID()), steps = {} } cur.route = nil
-    Print("Nagrywam od nowa trase tego lochu.") Dg.Refresh()
+    Print("Re-recording the route of this dungeon.") Dg.Refresh()
   else
     cdb.dungeonPanel = cdb.dungeonPanel == false
-    Print("Panel lochu: " .. (cdb.dungeonPanel ~= false and "wlaczony" or "wylaczony"))
+    Print("Dungeon panel: " .. (cdb.dungeonPanel ~= false and "on" or "off"))
     Dg.Refresh()
   end
 end
-table.insert(ns.help, "/duet loch [dalej/wstecz/skrzydlo/notatka/nagraj/lista] - trasa przez loch (tank)")
+ns.slash.loch = ns.slash.dungeon
+table.insert(ns.help, "/duet dungeon [next/back/wing/note/record/list] - route through a dungeon (tank)")
 
--- dla testow
+-- for tests
 Dg._cur = function() return cur end
 Dg._enter = Enter
 Dg._bossDown = OnBossDown

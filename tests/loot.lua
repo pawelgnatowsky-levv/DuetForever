@@ -1,4 +1,4 @@
--- lua5.1 loot.lua <katalog DuetForever>  (wymaga /tmp/df_test/sim.lua = kopia sim.lua)
+-- lua5.1 loot.lua <DuetForever dir>  (needs /tmp/df_test/sim.lua = copy of sim.lua)
 local DIR = arg[1]
 local f = io.open("/tmp/df_test/sim.lua"):read("*a")
 local harness = f:match("^(.-)%-%- quests: many"):gsub("local SRC = arg%[1%]", "local SRC = SRC")
@@ -6,7 +6,7 @@ harness = harness:gsub('chunk%("DuetForever"%)', [[local NS = {} chunk("DuetFore
   for _, extra in ipairs(EXTRA) do local c2 = assert(loadfile(extra)) setfenv(c2, env) c2("DuetForever", NS) end
   c.ns = NS]])
 local chunk = assert(loadstring(harness .. [[
--- przedmioty testowe
+-- test items
 local ITEMS = {
   [100] = { "Plate Helm of Strength", 2, 40, 38, "INVTYPE_HEAD", 5000, 4, 4, 0, { ITEM_MOD_STRENGTH_SHORT = 15, ITEM_MOD_STAMINA_SHORT = 8 } },
   [101] = { "Leather Cap of Agility", 2, 40, 38, "INVTYPE_HEAD", 4000, 4, 2, 0, { ITEM_MOD_AGILITY_SHORT = 15, ITEM_MOD_STAMINA_SHORT = 8 } },
@@ -44,17 +44,17 @@ check(LA.partnerProfs.ench and LA.partnerProfs.tail, "Levv knows Julcia has Ench
 check(LA.partnerGear[1] == 103, "Levv knows Julcia's helm")
 local function v(c, id) return table.concat(c.ns.Loot.Verdict("item:" .. id) or {}, " | ") end
 local s
-s = v(A, 100) check(s:find("Upgrade dla Ciebie", 1, true), "plate STR helm: upgrade for Levv -> " .. s)
-s = v(A, 101) check(s:find("Upgrade dla obojga", 1, true) and s:find("Roluje: Julcia", 1, true), "leather AGI cap: Julcia rolls -> " .. s)
+s = v(A, 100) check(s:find("Upgrade for you", 1, true), "plate STR helm: upgrade for Levv -> " .. s)
+s = v(A, 101) check(s:find("Upgrade for both", 1, true) and s:find("Rolls: Julcia", 1, true), "leather AGI cap: Julcia rolls -> " .. s)
 s = v(A, 4338) check(s:find("Julcia (Tailoring)", 1, true), "Mageweave for Julcia -> " .. s)
 s = v(A, 11137) check(s:find("Julcia (Enchanting)", 1, true), "Vision Dust for Julcia -> " .. s)
-s = v(A, 104) check(s:find("Disenchant: daj Julcia", 1, true), "cloth robe: DE by Julcia -> " .. s)
-s = v(A, 105) check(s:find("szary", 1, true), "grey: vendor -> " .. s)
+s = v(A, 104) check(s:find("Disenchant: give to Julcia", 1, true), "cloth robe: DE by Julcia -> " .. s)
+s = v(A, 105) check(s:find("grey", 1, true), "grey: vendor -> " .. s)
 -- Auctionator: DE vs AH
 A.env.Auctionator = { API = { v1 = {
   GetAuctionPriceByItemLink = function(_, l) if tostring(l):find("item:104") then return 90000 end end,
   GetAuctionPriceByItemID = function(_, id) if id == 11137 then return 3000 end return nil end } } }
-s = v(A, 104) check(s:find("Wystaw na AH", 1, true), "robe worth more on AH -> " .. s)
+s = v(A, 104) check(s:find("List on AH", 1, true), "robe worth more on AH -> " .. s)
 -- mob drops learning
 A.env.GetNumLootItems = function() return 1 end
 A.env.GetLootSlotLink = function() return "item:4338" end
@@ -68,7 +68,7 @@ A.env.UnitLevel = function() return 40 end
 local lines = LA.MobLines("target") or {}
 local all = table.concat(lines, " | ")
 check(all:find("Mageweave", 1, true) and all:find("Silk", 1, true), "humanoid lvl 40 drops Silk/Mageweave -> " .. all)
-check(all:find("Widziane dropy (1 zabitych)", 1, true), "learned drop shown -> " .. all)
+check(all:find("Seen drops (1 kills)", 1, true), "learned drop shown -> " .. all)
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua" } }, { __index = _G })); chunk()

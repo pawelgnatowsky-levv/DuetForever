@@ -1,4 +1,4 @@
--- lua5.1 field.lua <katalog DuetForever>  (wymaga /tmp/df_test/sim.lua = kopia sim.lua)
+-- lua5.1 field.lua <DuetForever dir>  (needs /tmp/df_test/sim.lua = copy of sim.lua)
 local DIR = arg[1]
 local f = io.open("/tmp/df_test/sim.lua"):read("*a")
 local harness = f:match("^(.-)%-%- quests: many"):gsub("local SRC = arg%[1%]", "local SRC = SRC")
@@ -24,14 +24,14 @@ A.fire("GROUP_ROSTER_UPDATE"); B.fire("GROUP_ROSTER_UPDATE")
 tick(10, { A, B })
 local function chat(c, pat) for _, m in ipairs(c.chat) do if m:find(pat, 1, true) then return true end end return false end
 
--- aggro: Julcia ma aggro -> Levv dostaje alarm
+-- aggro: Julcia has aggro -> Levv gets an alert
 B.env.UnitThreatSituation = function(u) if u == "player" then return 3 end return 0 end
 local function fieldEv(c, ...) for _, fr in ipairs(c.frames) do if fr.events.NAME_PLATE_UNIT_ADDED and fr.scripts.OnEvent then fr.scripts.OnEvent(fr, ...) end end end
 fieldEv(B, "UNIT_THREAT_SITUATION_UPDATE", "player")
 tick(3, { A, B })
-check(chat(A, "Mob bije: Julcia"), "Levv alerted that mob hits Julcia")
+check(chat(A, "Mob hits: Julcia"), "Levv alerted that mob hits Julcia")
 
--- rare: Levv targetuje rare -> Julcia dostaje alarm i pinezke
+-- rare: Levv targets a rare -> Julcia gets alert and pin
 A.env.UnitClassification = function() return "rare" end
 local ue = A.env.UnitExists A.env.UnitExists = function(u) return u == "target" or ue(u) end
 A.env.UnitIsPlayer = function() return false end
@@ -40,9 +40,9 @@ A.env.UnitGUID = function() return "Creature-0-1-2-3-555-000A" end
 local un = A.env.UnitName A.env.UnitName = function(u) if u == "target" then return "Mazzranache" end return un(u) end
 fieldEv(A, "PLAYER_TARGET_CHANGED")
 tick(3, { A, B })
-check(chat(B, "Levv widzi RARE: Mazzranache (50.0, 50.0)"), "Julcia got rare with position")
+check(chat(B, "Levv sees RARE: Mazzranache (50.0, 50.0)"), "Julcia got rare with position")
 
--- cooldown: Julcia rzuca Innervate -> Levv widzi CD
+-- cooldown: Julcia casts Innervate -> Levv sees the CD
 B.env.C_Spell = { GetSpellName = function(id) return "Spell" .. id end }
 B.ns.Field = B.ns.Field
 fieldEv(B, "SPELLS_CHANGED") fieldEv(B, "UNIT_SPELLCAST_SUCCEEDED", "player", "g", 29166)
@@ -51,14 +51,14 @@ local cd
 for _, fr in ipairs(A.frames) do if type(fr.text) == "string" and fr.text == "6m" then cd = fr.text end end
 check(cd == "6m", "Levv sees Julcia's Innervate cooldown")
 
--- zloto
+-- gold
 fieldEv(B, "PLAYER_MONEY")
 tick(8, { A, B })
 local g
-for _, fr in ipairs(A.frames) do if type(fr.text) == "string" and fr.text:find("Zloto:", 1, true) then g = fr.text end end
+for _, fr in ipairs(A.frames) do if type(fr.text) == "string" and fr.text:find("Gold:", 1, true) then g = fr.text end end
 check(g ~= nil, "gold line shown: " .. tostring(g))
 
--- ziola: Levv najezdza na Peacebloom
+-- herbs: Levv hovers over Peacebloom
 A.env.C_Item = { GetItemInfo = function(id) if id == 2447 then return "Peacebloom" end end }
 local onShow
 A.env.GameTooltip.HookScript = function(_, name, fn) if name == "OnShow" then onShow = fn end end
@@ -68,7 +68,7 @@ A.env.GameTooltip.GetUnit = function() return nil end
 check(onShow ~= nil, "tooltip OnShow hooked")
 if onShow then onShow(A.env.GameTooltip) end
 tick(3, { A, B })
-check(chat(B, "zaznaczyl(a): Peacebloom"), "Julcia got herb pin")
+check(chat(B, "marked: Peacebloom"), "Julcia got herb pin")
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua", DIR .. "/Field.lua" } }, { __index = _G })); chunk()

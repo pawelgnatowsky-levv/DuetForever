@@ -1,13 +1,13 @@
--- Duet Forever 0.3 (prototyp)
--- Addon dla duetu w WoW Forever (klient 1.60.x, interface 16001).
--- Zasada: wszystko co czyta aury robimy POZA walka (w walce aury sa "secret"),
--- a paski HP/many dostaja wartosci bez liczenia na nich (secret wolno podac do StatusBar).
+-- Duet Forever 0.3 (prototype)
+-- Addon for a two-player team in WoW Forever (client 1.60.x, interface 16001).
+-- Rule: anything that reads auras is done OUT of combat (in combat auras are "secret"),
+-- and HP/mana bars get their values without any arithmetic on them (secret values may be passed to a StatusBar).
 
 local ADDON, ns = ...
 ns = ns or {}
 ns.handlers, ns.slash, ns.help, ns.onLoad = {}, {}, {}, {}
--- Bezpieczne wywolania: blad w jednej funkcji nie moze psuc gry ani spamowac okienkiem bledu.
--- Kazdy inny blad wypisujemy raz w czacie, zeby dalo sie go zglosic.
+-- Safe calls: an error in one function must not break the game or spam the error popup.
+-- Each distinct error is printed once in chat so it can be reported.
 local reportedErrors, errorCount = {}, 0
 function ns.Safe(fn)
   return function(...)
@@ -17,12 +17,12 @@ function ns.Safe(fn)
       if not reportedErrors[err] and errorCount < 5 then
         reportedErrors[err] = true
         errorCount = errorCount + 1
-        DEFAULT_CHAT_FRAME:AddMessage("|cffff5050Duet blad (prosze zglos):|r " .. err)
+        DEFAULT_CHAT_FRAME:AddMessage("|cffff5050Duet error (please report):|r " .. err)
       end
     end
   end
 end
--- Wynik funkcji gry albo nil, gdy jest "secret" (w walce/instancji) lub sie nie udal
+-- Result of a game function, or nil when it is "secret" (in combat/instance) or the call failed
 function ns.Flag(fn, ...)
   local ok, v = pcall(fn, ...)
   if not ok or (issecretvalue and issecretvalue(v)) then return nil end
@@ -31,21 +31,21 @@ end
 local PREFIX = "DuetFvr"
 local VERSION = "0.3.4"
 
-local DB                       -- SavedVariables (konto)
-local CDB                      -- SavedVariablesPerCharacter (profil postaci)
-local P = { quests = {} }      -- stan partnera z wiadomosci addonu (tylko ta sesja)
+local DB                       -- SavedVariables (account)
+local CDB                      -- SavedVariablesPerCharacter (character profile)
+local P = { quests = {} }      -- partner state from addon messages (this session only)
 local myName = UnitName("player")
 local _, myClass = UnitClass("player")
 
 ---------------------------------------------------------------------------
--- Narzedzia
+-- Utilities
 ---------------------------------------------------------------------------
 local function IsSecret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
 local function Num(v) if v == nil or IsSecret(v) then return nil end return tonumber(v) end
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffDuet:|r " .. msg) end
 local function InCombat() return InCombatLockdown() or UnitAffectingCombat("player") end
 local function Clean(s) return (tostring(s or ""):gsub("[|%^\r\n%z]", "")) end
--- przycina do n bajtow bez rozcinania znakow UTF-8 (polskie litery, tytuly questow)
+-- truncates to n bytes without splitting UTF-8 characters (accented letters, quest titles)
 local function Utf8Cut(s, n)
   if #s <= n then return s end
   local i = n
@@ -55,7 +55,7 @@ local function Utf8Cut(s, n)
   end
   return s:sub(1, i)
 end
--- porownanie imion: bez realmu, bez wielkosci liter ("julcia" == "Julcia-Realm")
+-- name comparison: ignores realm and letter case ("julcia" == "Julcia-Realm")
 local FOLD = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł", ["Ń"] = "ń", ["Ó"] = "ó", ["Ś"] = "ś", ["Ź"] = "ź", ["Ż"] = "ż" }
 local function NameKey(n)
   if n == nil or IsSecret(n) then return nil end
@@ -96,7 +96,7 @@ local function BigText(msg)
 end
 
 ---------------------------------------------------------------------------
--- Czary (nazwy liczone z ID, wiec dzialaja w kazdym jezyku klienta)
+-- Spells (names are resolved from IDs, so they work in any client language)
 ---------------------------------------------------------------------------
 local SPELLS = {
   blessing = { 19740, 19742, 20217, 1038, 19977, 20911, 25782, 25894, 25898, 25895, 25890, 25899 },
@@ -119,7 +119,7 @@ local function BuildSpellNames()
   end
 end
 
--- true/false gdy wiemy, nil gdy nie da sie sprawdzic (walka, brak jednostki)
+-- true/false when known, nil when it cannot be checked (combat, no unit)
 local function HasAura(unit, group)
   if not unit or not UnitExists(unit) or InCombat() then return nil end
   if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) or not NAMES[group] then return nil end
@@ -135,8 +135,8 @@ end
 
 ---------------------------------------------------------------------------
 -- Partner
--- DB.partner = partner ustawiony recznie (/duet partner), wspolny dla konta.
--- P.name     = partner wykryty automatycznie w tej sesji (nie zapisujemy go).
+-- DB.partner = partner set manually (/duet partner), shared by the whole account.
+-- P.name     = partner detected automatically this session (not saved).
 ---------------------------------------------------------------------------
 local function GroupUnits()
   local list = {}
@@ -159,7 +159,7 @@ local function PartnerUnit()
   if not IsInGroup() then return nil end
   local wanted = DB.partner or P.name
   if wanted then return UnitByName(wanted) end
-  -- nikt jeszcze nie odpowiedzial: w party (nie w raidzie) bierzemy pierwsza osobe
+  -- nobody has answered yet: in a party (not a raid) take the first member
   if not IsInRaid() and UnitExists("party1") then return "party1" end
 end
 
@@ -169,10 +169,10 @@ local function PartnerName()
 end
 
 ---------------------------------------------------------------------------
--- Komunikacja (addon messages)
--- Limit serwera: ~10 wiadomosci na prefix, odnawia sie 1/s. Trzymamy sie ponizej,
--- sprawdzamy wynik wysylki i wstrzymujemy kolejke, gdy klient blokuje addon chat
--- (encounter / restrykcje 1.60.x).
+-- Communication (addon messages)
+-- Server limit: ~10 messages per prefix, refilling 1/s. We stay below it,
+-- check the send result and pause the queue when the client blocks addon chat
+-- (encounter / 1.60.x restrictions).
 ---------------------------------------------------------------------------
 local queue = {}
 local tokens, TOKENS_MAX, lastRefill = 6, 6, 0
@@ -199,7 +199,7 @@ local function GroupChannel()
   return IsInRaid() and "RAID" or "PARTY"
 end
 
--- zwraca true, gdy wiadomosc mozna zdjac z kolejki (wyslana albo nie ma sensu ponawiac)
+-- returns true when the message can be removed from the queue (sent, or not worth retrying)
 local function RawSend(msg)
   if not IsInGroup() then return true end
   local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, GroupChannel())
@@ -223,27 +223,27 @@ pumpFrame:SetScript("OnUpdate", function(self)
     table.remove(queue, 1)
     tokens = tokens - 1
   else
-    tokens = 0 -- serwer/klient powiedzial "za szybko" albo blokada: odczekaj
+    tokens = 0 -- server/client said "too fast" or locked: wait
   end
 end)
 
--- wiadomosci, ktore mozna wyrzucic przy zatorze (i tak przyjda w nastepnej synchronizacji)
+-- messages that can be dropped on congestion (they will arrive with the next sync anyway)
 local DROPPABLE = { GS = true, GD = true, ST = true, PO = true }
--- msg musi byc juz oczyszczony (pola przez Clean, separator "^"); front = na poczatek kolejki
+-- msg must already be sanitized (fields via Clean, separator "^"); front = push to the head of the queue
 local function Enqueue(msg, front)
   if not IsInGroup() then return end
   msg = Utf8Cut(msg, 250)
   local kind = msg:match("^[^%^]*")
   for i, m in ipairs(queue) do
-    if m == msg then return end                                 -- ta sama wiadomosc juz czeka
-    if kind == "ST" and m:match("^ST%^") then queue[i] = msg return end -- czekajacy status: tylko najnowszy
-    if kind == "PO" and m:match("^PO%^") then queue[i] = msg return end -- pozycja: tylko najnowsza
+    if m == msg then return end                                 -- same message already waiting
+    if kind == "ST" and m:match("^ST%^") then queue[i] = msg return end -- pending status: keep only the newest
+    if kind == "PO" and m:match("^PO%^") then queue[i] = msg return end -- position: keep only the newest
   end
-  if #queue >= 80 then                                          -- bezpiecznik: wyrzuc najstarsza "zbedna"
+  if #queue >= 80 then                                          -- safety valve: drop the oldest "droppable"
     for i, m in ipairs(queue) do
       if DROPPABLE[m:match("^[^%^]*")] then table.remove(queue, i) break end
     end
-    if #queue >= 80 then return end                             -- nadal pelno: nie rosnij bez konca
+    if #queue >= 80 then return end                             -- still full: do not grow without bound
   end
   if front then table.insert(queue, 1, msg) else queue[#queue + 1] = msg end
   if not pumpFrame:IsShown() then lastRefill = GetTime() pumpFrame:Show() end
@@ -255,7 +255,7 @@ local function Send(...)
 end
 
 ---------------------------------------------------------------------------
--- Status (XP, poziom, mana takze w formie druida)
+-- Status (XP, level, mana also in druid form)
 ---------------------------------------------------------------------------
 local lastStatus, lastStatusAt = nil, 0
 local function SendStatus(force)
@@ -264,35 +264,38 @@ local function SendStatus(force)
   local mana, manaMax = Num(UnitPower("player", manaType)), Num(UnitPowerMax("player", manaType))
   local xp, xpMax = Num(UnitXP("player")), Num(UnitXPMax("player"))
   local rested = GetXPExhaustion and GetXPExhaustion()
-  -- cos jest "secret" (walka): nie wysylamy zer, partner zachowa ostatni status; wyslemy po walce
+  -- something is "secret" (combat): do not send zeros, the partner keeps the last status; we send after combat
   if not mana or not manaMax or not xp or not xpMax or IsSecret(rested) then return end
   local fields = { "ST", UnitLevel("player"), xp, xpMax, Num(rested) or 0, mana, manaMax, myClass }
   for i = 1, #fields do fields[i] = Clean(fields[i]) end
   local st = table.concat(fields, "^")
-  -- bez zmian wysylamy co najwyzej raz na minute (oszczedza limit wiadomosci)
+  -- when unchanged, send at most once a minute (saves the message budget)
   if not force and st == lastStatus and GetTime() - lastStatusAt < 60 then return end
   lastStatus, lastStatusAt = st, GetTime()
   Enqueue(st)
 end
 
 ---------------------------------------------------------------------------
--- Pingi
+-- Pings
 ---------------------------------------------------------------------------
 local PINGS = {
-  czekaj = "CZEKAJ!",
-  gotowe = "GOTOWE, lecimy!",
-  mana   = "Potrzebuje many / pije",
-  chodz  = "Chodz do mnie!",
-  pull   = "PULLUJE!",
-  innervate = "Innervate prosze!",
-  sos    = "RATUNKU!!!",
+  wait   = "WAIT!",
+  ready  = "READY, let's go!",
+  mana   = "I need mana / drinking",
+  come   = "Come to me!",
+  pull   = "PULLING!",
+  innervate = "Innervate please!",
+  sos    = "HELP!!!",
 }
+-- old (v0.3.x, Polish) ping kinds map to the English ones; accepted on receive and in /duet ping
+ns.PingAlias = { czekaj = "wait", gotowe = "ready", chodz = "come" }
 local lastPingShown = {}
 local function ShowPing(from, kind)
+  kind = ns.PingAlias[kind] or kind
   local txt = PINGS[kind]
   if not txt then return end
   if kind == "sos" then
-    -- czerwony, glosniejszy alarm
+    -- red, louder alarm
     if RaidNotice_AddMessage and RaidWarningFrame then
       RaidNotice_AddMessage(RaidWarningFrame, "|cffff2020" .. from .. ": " .. txt .. "|r", { r = 1, g = 0.1, b = 0.1 })
     else
@@ -300,7 +303,7 @@ local function ShowPing(from, kind)
     end
     Sound(SOUNDKIT and SOUNDKIT.RAID_WARNING)
     Sound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3)
-    Print("|cffff2020" .. from .. " wola o pomoc!|r")
+    Print("|cffff2020" .. from .. " is calling for help!|r")
     return
   end
   BigText(from .. ": " .. txt)
@@ -308,28 +311,29 @@ local function ShowPing(from, kind)
 end
 local lastPingFeedback = 0
 local function Ping(kind)
-  if not PINGS[kind] then Print("Nieznany ping. Dostepne: czekaj, gotowe, mana, chodz, pull, innervate, sos") return end
+  kind = ns.PingAlias[kind] or kind
+  if not PINGS[kind] then Print("Unknown ping. Available: wait, ready, mana, come, pull, innervate, sos") return end
   if not IsInGroup() then
-    ShowPing("(test, brak party) " .. myName, kind)
+    ShowPing("(test, no party) " .. myName, kind)
     return
   end
   Enqueue("PG^" .. Clean(kind), true)                          -- pings jump the queue
-  -- informacja zwrotna u nadawcy
+  -- feedback for the sender
   local who = (P.name or DB.partner or "partner")
-  UIErrorsFrame:AddMessage("Wyslano do " .. who .. ": " .. PINGS[kind], 0.4, 0.8, 1)
+  UIErrorsFrame:AddMessage("Sent to " .. who .. ": " .. PINGS[kind], 0.4, 0.8, 1)
   if not P.version and GetTime() - lastPingFeedback > 20 then
     lastPingFeedback = GetTime()
-    Print("|cffff8800" .. who .. " nie odpowiada z Duet Forever. Ping dojdzie tylko, jesli ma zainstalowany i wlaczony addon (i jestescie w party).|r")
+    Print("|cffff8800" .. who .. " is not answering from Duet Forever. The ping only arrives if they have the addon installed and enabled (and you are in a party).|r")
   end
 end
 
 ---------------------------------------------------------------------------
--- Wspolne cele
--- Usuniety cel zostaje jako "nagrobek" (deleted = czas), zeby synchronizacja
--- od partnera, ktory byl offline, nie przywrocila go.
+-- Shared goals
+-- A deleted goal stays as a "tombstone" (deleted = time), so that a sync
+-- from a partner who was offline does not bring it back.
 ---------------------------------------------------------------------------
 local TOMBSTONE_DAYS = 30
--- partner na 0.2.0 nie zna GS ani paczkowanych QI: wtedy mowimy po staremu
+-- a partner on 0.2.0 knows neither GS nor packed QI: then we speak the old way
 local function PeerIsNew()
   local maj, min, pat = tostring(P.version or ""):match("^(%d+)%.(%d+)%.(%d+)")
   if not maj then return false end
@@ -344,7 +348,7 @@ local function SortedGoals()
   table.sort(list, function(a, b) return a.id < b.id end)
   return list
 end
-local RefreshUI -- deklaracja w przod
+local RefreshUI -- forward declaration
 local dirty = true
 local function MarkDirty() dirty = true end
 
@@ -352,37 +356,37 @@ local function ValidGoalId(id) return type(id) == "string" and id:match("^%d+$")
 
 local function AddGoal(text)
   text = Utf8Cut(Clean(text), 180)
-  if text == "" then Print("Podaj tresc celu, np. /duet cel Zrobic Deadmines") return end
+  if text == "" then Print("Enter the goal text, e.g. /duet goal Clear Deadmines") return end
   local id = string.format("%d%03d", time(), math.random(0, 999))
   DB.goals[id] = { text = text, done = false, by = myName }
   Send("GA", id, 0, myName, text)
-  Print("Dodano cel: " .. text)
+  Print("Goal added: " .. text)
   MarkDirty()
 end
 local function ToggleGoal(n)
   local g = SortedGoals()[tonumber(n or 0) or 0]
-  if not g then Print("Nie ma celu o numerze " .. tostring(n)) return end
+  if not g then Print("No goal with number " .. tostring(n)) return end
   g.done = not g.done
   Send("GA", g.id, g.done and 1 or 0, g.by or myName, g.text)
-  Print((g.done and "Zrobione: " or "Znowu do zrobienia: ") .. g.text)
+  Print((g.done and "Done: " or "To do again: ") .. g.text)
   MarkDirty()
 end
 local function DeleteGoal(n)
   local g = SortedGoals()[tonumber(n or 0) or 0]
-  if not g then Print("Nie ma celu o numerze " .. tostring(n)) return end
+  if not g then Print("No goal with number " .. tostring(n)) return end
   DB.goals[g.id] = { deleted = time() }
   Send("GD", g.id)
-  Print("Usunieto cel: " .. g.text)
+  Print("Goal deleted: " .. g.text)
   MarkDirty()
 end
 local function ListGoals()
   local list = SortedGoals()
-  if #list == 0 then Print("Brak wspolnych celow. Dodaj: /duet cel <tekst>") return end
+  if #list == 0 then Print("No shared goals. Add one: /duet goal <text>") return end
   for i, g in ipairs(list) do
     Print(string.format("%d. %s%s |cff888888(%s)|r", i, g.done and "|cff00ff00[x]|r " or "[ ] ", g.text, g.by or "?"))
   end
 end
--- GS = synchronizacja (laczenie: "zrobione" wygrywa), GA = jawna zmiana (nadpisuje)
+-- GS = sync (merge: "done" wins), GA = explicit change (overwrites)
 local function SyncGoals()
   local cmd = PeerIsNew() and "GS" or "GA"
   for id, g in pairs(DB.goals) do
@@ -399,7 +403,7 @@ local function PruneTombstones()
 end
 
 ---------------------------------------------------------------------------
--- Porownanie questow (czego brakuje komu) - nie dubluje Questie
+-- Quest comparison (who is missing what) - does not duplicate Questie
 ---------------------------------------------------------------------------
 local questCache
 local function MyQuests()
@@ -425,13 +429,13 @@ local function MyQuests()
   return t
 end
 
--- QI niesie kilka questow naraz: QI^id^done^tytul^id^done^tytul...
--- (pojedyncza trojka jest zgodna z 0.2.0)
+-- QI carries several quests at once: QI^id^done^title^id^done^title...
+-- (a single triple is compatible with 0.2.0)
 local lastQuestReply, questReplyPending = -100, false
 local function SendQuests()
   if questReplyPending then return end
   local wait = 10 - (GetTime() - lastQuestReply)
-  if wait > 0 then                       -- za czesto: odpowiedz pozniej, ale odpowiedz
+  if wait > 0 then                       -- too often: reply later, but do reply
     questReplyPending = true
     C_Timer.After(wait, function() questReplyPending = false SendQuests() end)
     return
@@ -453,7 +457,7 @@ local function SendQuests()
   Send("QE")
 end
 
-local wantDiff = false   -- czas zadania (GetTime) albo false
+local wantDiff = false   -- time of the request (GetTime) or false
 local function IsDoneByMe(id)
   local f = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
   return f and f(id) or false
@@ -464,32 +468,32 @@ local function ShowDiff()
   for id, q in pairs(mine) do if theirs[id] then both = both + 1 else onlyMe[#onlyMe + 1] = q.title end end
   for id, q in pairs(theirs) do
     if not mine[id] then
-      onlyThem[#onlyThem + 1] = q.title .. (IsDoneByMe(id) and " |cff888888(ty juz zrobiles)|r" or "")
+      onlyThem[#onlyThem + 1] = q.title .. (IsDoneByMe(id) and " |cff888888(you already did it)|r" or "")
     end
   end
-  Print(string.format("Wspolne questy: %d", both))
-  Print("|cffffd100Masz tylko Ty|r (" .. #onlyMe .. "): " .. (#onlyMe > 0 and table.concat(onlyMe, ", ") or "-"))
-  Print("|cffffd100Ma tylko " .. name .. "|r (" .. #onlyThem .. "): " .. (#onlyThem > 0 and table.concat(onlyThem, ", ") or "-"))
+  Print(string.format("Common quests: %d", both))
+  Print("|cffffd100Only you have|r (" .. #onlyMe .. "): " .. (#onlyMe > 0 and table.concat(onlyMe, ", ") or "-"))
+  Print("|cffffd100Only " .. name .. " has|r (" .. #onlyThem .. "): " .. (#onlyThem > 0 and table.concat(onlyThem, ", ") or "-"))
   local ready = {}
   for _, q in pairs(theirs) do if q.done then ready[#ready + 1] = q.title end end
-  if #ready > 0 then Print(name .. " ma gotowe do oddania: " .. table.concat(ready, ", ")) end
+  if #ready > 0 then Print(name .. " has ready to turn in: " .. table.concat(ready, ", ")) end
 end
 local function RequestDiff()
-  if not IsInGroup() then Print("Musisz byc w party z partnerem.") return end
-  if ChatLocked() then Print("Addon chat jest teraz zablokowany (walka z bossem). Sprobuj po walce.") return end
+  if not IsInGroup() then Print("You must be in a party with your partner.") return end
+  if ChatLocked() then Print("Addon chat is blocked right now (boss fight). Try after combat.") return end
   local my = GetTime()
   wantDiff = my
   Enqueue("QR", true)
-  Print("Pytam " .. PartnerName() .. " o liste questow...")
+  Print("Asking " .. PartnerName() .. " for their quest list...")
   C_Timer.After(45, function()
     if wantDiff == my then
-      Print(PartnerName() .. " jeszcze nie odpowiedzial. Pokaze wynik, gdy przyjdzie (czy ma wlaczony Duet Forever?).")
+      Print(PartnerName() .. " has not answered yet. I will show the result when it arrives (do they have Duet Forever enabled?).")
     end
   end)
 end
 
 ---------------------------------------------------------------------------
--- Odbior wiadomosci (wszystko od partnera traktujemy jak niezaufane dane)
+-- Receiving messages (everything from the partner is treated as untrusted data)
 ---------------------------------------------------------------------------
 local VALID_CHAN = { PARTY = true, RAID = true, INSTANCE_CHAT = true }
 local lastHelloReply, helloReplyPending = -100, false
@@ -501,7 +505,7 @@ local function NumIn(v, lo, hi)
 end
 
 local function ResetPartnerState()
-  P = { quests = {} }
+  wipe(P) P.quests = {}           -- wipe in place: modules hold ns.P
   wantDiff = false
 end
 
@@ -510,14 +514,14 @@ local function OnAddonMessage(prefix, text, channel, sender)
   if type(text) ~= "string" or type(sender) ~= "string" then return end
   local name = Ambiguate(sender, "none")
   if SameName(name, myName) then return end
-  if not UnitByName(name) then return end                       -- tylko ktos z naszej grupy
+  if not UnitByName(name) then return end                       -- only someone from our group
   if DB.partner and not SameName(name, DB.partner) then return end
   if not DB.partner then
-    if P.name and not SameName(P.name, name) and UnitByName(P.name) then return end -- mamy juz partnera w tej sesji
+    if P.name and not SameName(P.name, name) and UnitByName(P.name) then return end -- we already have a partner this session
     if not SameName(P.name, name) then
-      if P.name then ResetPartnerState() end -- zmiana partnera; pierwsze wykrycie nie kasuje zadania /duet questy
+      if P.name then ResetPartnerState() end -- partner changed; the first detection does not cancel a pending /duet quests request
       P.name = name
-      Print("Partner w tej sesji: " .. name .. " (na stale: /duet partner " .. name .. ")")
+      Print("Session partner: " .. name .. " (permanent: /duet partner " .. name .. ")")
     end
   end
   local a = Split(text)
@@ -546,6 +550,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
     P.posMap, P.posX, P.posY, P.posAt = NumIn(a[2], 1, 1e6), NumIn(a[3], 0, 1), NumIn(a[4], 0, 1), GetTime()
   elseif cmd == "PG" then
     local kind = a[2] or ""
+    kind = ns.PingAlias[kind] or kind
     if PINGS[kind] and GetTime() - (lastPingShown[kind] or 0) >= 1.5 then
       lastPingShown[kind] = GetTime()
       ShowPing(name, kind)
@@ -556,7 +561,7 @@ local function OnAddonMessage(prefix, text, channel, sender)
     local gtext = Utf8Cut(table.concat(a, " ", 5), 180)
     if gtext == "" then return end
     local g = DB.goals[id]
-    if g and g.deleted then return end              -- usuniety u nas: nie wskrzeszamy
+    if g and g.deleted then return end              -- deleted on our side: do not resurrect
     local done = a[3] == "1"
     if cmd == "GS" and g then done = g.done or done end
     DB.goals[id] = { done = done, by = Utf8Cut(a[4] or "?", 24), text = gtext }
@@ -586,15 +591,15 @@ local function OnAddonMessage(prefix, text, channel, sender)
 end
 
 ---------------------------------------------------------------------------
--- Solo: profil postaci (paladyn / druid) + statystyki sesji
+-- Solo: character profile (paladin / druid) + session stats
 ---------------------------------------------------------------------------
 local XPS = { gained = 0 }
 local function TrackXP()
   local xp, xpMax = Num(UnitXP("player")), Num(UnitXPMax("player"))
-  if not xp or not xpMax or xpMax <= 0 then return end   -- przy logowaniu bywa 0/0
+  if not xp or not xpMax or xpMax <= 0 then return end   -- can be 0/0 at login
   if XPS.last then
     local gain = xp - XPS.last
-    if gain < 0 then gain = (XPS.lastMax or 0) - XPS.last + xp end -- awans
+    if gain < 0 then gain = (XPS.lastMax or 0) - XPS.last + xp end -- level up
     if gain > 0 then
       XPS.gained = XPS.gained + gain
       XPS.start = XPS.start or GetTime()
@@ -606,14 +611,14 @@ end
 local function XpRateText()
   if not XPS.start or XPS.gained <= 0 or UnitLevel("player") >= 60 then return nil end
   local secs = GetTime() - XPS.start
-  if secs < 120 then return "XP/h: zbieram dane..." end
+  if secs < 120 then return "XP/h: collecting data..." end
   local perHour = XPS.gained / secs * 3600
   local xp, xpMax = Num(UnitXP("player")), Num(UnitXPMax("player"))
   local eta = ""
   if xp and xpMax and perHour > 0 then
     local mins = math.ceil((xpMax - xp) / perHour * 60)
-    eta = mins >= 60 and string.format(", poziom za ~%dh %02dmin", math.floor(mins / 60), mins % 60)
-                     or string.format(", poziom za ~%d min", mins)
+    eta = mins >= 60 and string.format(", level in ~%dh %02dmin", math.floor(mins / 60), mins % 60)
+                     or string.format(", level in ~%d min", mins)
   end
   return string.format("XP/h: %d%s", math.floor(perHour), eta)
 end
@@ -649,7 +654,7 @@ local function Pct(cur, max)
 end
 
 
--- Linie profilu postaci: dzialaja zawsze, takze bez partnera
+-- Character profile lines: always active, even without a partner
 local function ProfileLines()
   local lines = {}
   if not CDB.solo then return lines end
@@ -660,33 +665,33 @@ local function ProfileLines()
     local manaType = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
     local mana = Pct(UnitPower("player", manaType), UnitPowerMax("player", manaType))
     if myClass == "PALADIN" then
-      if Knows(19740) and HasAura("player", "blessing") == false then lines[#lines + 1] = "Brak blogoslawienstwa na sobie" end
-      if Knows(465) and HasAura("player", "aura") == false then lines[#lines + 1] = "Wlacz Aure (np. Devotion Aura)" end
-      if hp and hp < 50 then lines[#lines + 1] = "|cffff8800HP " .. math.floor(hp) .. "%: Holy Light / Flash of Light przed pullem|r" end
-      if mana and mana < 35 then lines[#lines + 1] = "|cff66aaffMana " .. math.floor(mana) .. "%: napij sie przed pullem|r" end
+      if Knows(19740) and HasAura("player", "blessing") == false then lines[#lines + 1] = "No blessing on yourself" end
+      if Knows(465) and HasAura("player", "aura") == false then lines[#lines + 1] = "Turn on an Aura (e.g. Devotion Aura)" end
+      if hp and hp < 50 then lines[#lines + 1] = "|cffff8800HP " .. math.floor(hp) .. "%: Holy Light / Flash of Light before the pull|r" end
+      if mana and mana < 35 then lines[#lines + 1] = "|cff66aaffMana " .. math.floor(mana) .. "%: drink before the pull|r" end
     elseif myClass == "DRUID" then
-      if Knows(1126) and HasAura("player", "wild") == false then lines[#lines + 1] = "Brak Mark of the Wild na sobie" end
-      if Knows(467) and HasAura("player", "thorns") == false then lines[#lines + 1] = "Brak Thorns na sobie" end
-      if Knows(16864) and HasAura("player", "omen") == false then lines[#lines + 1] = "Brak Omen of Clarity" end
-      if hp and hp < 50 then lines[#lines + 1] = "|cffff8800HP " .. math.floor(hp) .. "%: wyjdz z formy, Regrowth / Rejuvenation|r" end
-      if mana and mana < 35 then lines[#lines + 1] = "|cff66aaffMana " .. math.floor(mana) .. "%: napij sie, zanim wejdziesz w Cat Form|r" end
+      if Knows(1126) and HasAura("player", "wild") == false then lines[#lines + 1] = "No Mark of the Wild on yourself" end
+      if Knows(467) and HasAura("player", "thorns") == false then lines[#lines + 1] = "No Thorns on yourself" end
+      if Knows(16864) and HasAura("player", "omen") == false then lines[#lines + 1] = "No Omen of Clarity" end
+      if hp and hp < 50 then lines[#lines + 1] = "|cffff8800HP " .. math.floor(hp) .. "%: leave form, Regrowth / Rejuvenation|r" end
+      if mana and mana < 35 then lines[#lines + 1] = "|cff66aaffMana " .. math.floor(mana) .. "%: drink before you enter Cat Form|r" end
     end
   end
 
   local free = FreeBagSlots()
-  if free and free <= 3 then lines[#lines + 1] = "|cffff8800Torby: " .. free .. " wolne miejsca|r" end
+  if free and free <= 3 then lines[#lines + 1] = "|cffff8800Bags: " .. free .. " free slots|r" end
   local dur = LowestDurability()
-  if dur and dur < 25 then lines[#lines + 1] = "|cffff4040Napraw ekwipunek (" .. math.floor(dur) .. "%)|r" end
+  if dur and dur < 25 then lines[#lines + 1] = "|cffff4040Repair your gear (" .. math.floor(dur) .. "%)|r" end
   local ready = 0
   for _, q in pairs(MyQuests()) do if q.done then ready = ready + 1 end end
-  if ready > 0 then lines[#lines + 1] = "|cff00ff00Questy do oddania: " .. ready .. "|r" end
+  if ready > 0 then lines[#lines + 1] = "|cff00ff00Quests to turn in: " .. ready .. "|r" end
   local rate = XpRateText()
   if rate then lines[#lines + 1] = "|cffaaaaaa" .. rate .. "|r" end
   return lines
 end
 
 local lastSealWarnTarget
--- withPartner = false: tylko przypomnienie o sealu (tryb solo)
+-- withPartner = false: only the seal reminder (solo mode)
 local function Reminders(withPartner)
   local lines = {}
   local unit = withPartner and PartnerUnit() or nil
@@ -696,23 +701,23 @@ local function Reminders(withPartner)
   if unit then
     local dead = UnitIsDeadOrGhost(unit)
     if not IsSecret(dead) and dead then
-      lines[#lines + 1] = "|cffff4040" .. pname .. " nie zyje!|r" .. (myClass == "PALADIN" and " Redemption!" or "")
+      lines[#lines + 1] = "|cffff4040" .. pname .. " is dead!|r" .. (myClass == "PALADIN" and " Redemption!" or "")
     end
     if DB.buffs and not InCombat() then
       if myClass == "PALADIN" and Knows(19740) and HasAura(unit, "blessing") == false then
-        lines[#lines + 1] = "Daj blogoslawienstwo: " .. pname
+        lines[#lines + 1] = "Cast a blessing on: " .. pname
       elseif myClass == "DRUID" and Knows(1126) and HasAura(unit, "wild") == false then
-        lines[#lines + 1] = "Daj Mark of the Wild: " .. pname
+        lines[#lines + 1] = "Cast Mark of the Wild on: " .. pname
       end
       if P.class == "DRUID" and HasAura(unit, "prowl") then
-        lines[#lines + 1] = "|cffaaaaff" .. pname .. " skrada sie (Prowl), nie pulluj|r"
+        lines[#lines + 1] = "|cffaaaaff" .. pname .. " is stealthed (Prowl), do not pull|r"
       end
     end
   end
 
   if myClass == "PALADIN" and DB.seal and not InCombat() and UnitExists("target")
      and ns.Flag(UnitCanAttack, "player", "target") and ns.Flag(UnitIsDead, "target") == false and HasAura("player", "seal") == false then
-    lines[#lines + 1] = "|cffffd100Brak Seala!|r"
+    lines[#lines + 1] = "|cffffd100No Seal!|r"
     local guid = UnitGUID("target")
     if not IsSecret(guid) and guid ~= lastSealWarnTarget then
       lastSealWarnTarget = guid
@@ -723,7 +728,7 @@ local function Reminders(withPartner)
 end
 
 ---------------------------------------------------------------------------
--- Okno
+-- Window
 ---------------------------------------------------------------------------
 local F = CreateFrame("Frame", "DuetForeverFrame", UIParent, "BackdropTemplate")
 F:SetSize(230, 200)
@@ -773,7 +778,7 @@ F.extra  = Text(F, nil, -56)
 F.xp     = Text(F, nil, -56)
 F.alerts = Text(F, nil, -56)
 F.goals  = Text(F, nil, -56)
--- kazda linia pod poprzednia, wysokosc okna liczona w RefreshUI
+-- each line below the previous one, window height computed in RefreshUI
 F.xp:SetPoint("TOPLEFT", F.extra, "BOTTOMLEFT", 0, -3)
 F.alerts:SetPoint("TOPLEFT", F.xp, "BOTTOMLEFT", 0, -5)
 F.goals:SetPoint("TOPLEFT", F.alerts, "BOTTOMLEFT", 0, -5)
@@ -787,8 +792,8 @@ local function Layout()
 end
 
 local pingButtons = {}
-local buttons = { { "Czekaj", "czekaj" }, { "Gotowe", "gotowe" }, { "Mana", "mana" }, { "Chodz", "chodz" }, { "Pull", "pull" } }
--- szerokosc przycisku liczona z napisu, zeby nic nie wychodzilo poza ramke
+local buttons = { { "Wait", "wait" }, { "Ready", "ready" }, { "Mana", "mana" }, { "Come", "come" }, { "Pull", "pull" } }
+-- button width is computed from its label so nothing sticks out of the frame
 local prevBtn, rowWidth = nil, 8
 for i, b in ipairs(buttons) do
   local btn = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
@@ -802,7 +807,7 @@ for i, b in ipairs(buttons) do
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine("Ping: " .. PINGS[b[2]])
-    GameTooltip:AddLine("Partner widzi duzy napis z dzwiekiem (musi miec Duet Forever).", 1, 1, 1, true)
+    GameTooltip:AddLine("Your partner sees a big message with a sound (needs Duet Forever).", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -810,7 +815,7 @@ for i, b in ipairs(buttons) do
   prevBtn, rowWidth = btn, rowWidth + w + 2
 end
 F:SetWidth(math.max(230, rowWidth + 6))
--- SOS: czerwony przycisk w rogu panelu
+-- SOS: red button in the corner of the panel
 do
   local sos = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
   sos:SetSize(36, 18)
@@ -820,8 +825,8 @@ do
   sos:SetScript("OnClick", function() Ping("sos") end)
   sos:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Ratunku!")
-    GameTooltip:AddLine("Partner dostaje duzy czerwony alarm z dzwiekiem.", 1, 1, 1, true)
+    GameTooltip:AddLine("Help!")
+    GameTooltip:AddLine("Your partner gets a big red alert with a sound.", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   sos:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -846,7 +851,7 @@ local function UpdateBars()
     F.power:SetValue(0) F.power.text:SetText("")
     return
   end
-  -- wartosci moga byc "secret": podajemy je dalej bez porownan i arytmetyki
+  -- values may be "secret": pass them on without comparisons or arithmetic
   pcall(function()
     local hp, hpMax = UnitHealth(unit), UnitHealthMax(unit)
     F.hp:SetMinMaxValues(0, hpMax)
@@ -867,14 +872,14 @@ end
 local function IsDuet(unit)
   if CDB.mode == "solo" then return false end
   if CDB.mode == "duet" then return true end
-  return unit ~= nil -- auto: duet tylko gdy partner jest w party
+  return unit ~= nil -- auto: duet only when the partner is in the party
 end
 
 function RefreshUI()
   dirty = false
   if not DB or not CDB then return end
   if F:IsShown() ~= DB.shown then F:SetShown(DB.shown) end
-  if not DB.shown then                            -- ukryte okno: liczymy tylko alarm seala
+  if not DB.shown then                            -- hidden window: only evaluate the seal alert
     if myClass == "PALADIN" and DB.seal then Reminders(false) end
     return
   end
@@ -891,7 +896,7 @@ function RefreshUI()
   local name = unit and UnitName(unit) or DB.partner or P.name
   if IsSecret(name) then name = PartnerName() end
   if not duet then
-    local classLabel = ({ PALADIN = "Paladyn", DRUID = "Druid feral" })[myClass] or ""
+    local classLabel = ({ PALADIN = "Paladin", DRUID = "Feral druid" })[myClass] or ""
     F.title:SetText("Solo: " .. ClassColor(myClass) .. myName .. "|r |cff888888" .. classLabel .. "|r")
   elseif name then
     local class
@@ -903,27 +908,27 @@ function RefreshUI()
       local inRange = UnitInRange(unit)
       local online = UnitIsConnected(unit)
       if not IsSecret(online) and not online then status = " |cff888888offline|r"
-      elseif not IsSecret(inRange) then status = inRange and " |cff00ff00blisko|r" or " |cffff8800daleko|r" end
+      elseif not IsSecret(inRange) then status = inRange and " |cff00ff00near|r" or " |cffff8800far|r" end
     else
-      status = " |cff888888poza party|r"
+      status = " |cff888888not in party|r"
     end
     F.title:SetText("Duet: " .. ClassColor(class) .. name .. "|r" .. status)
   else
-    F.title:SetText("Duet: zapros partnera do party")
+    F.title:SetText("Duet: invite your partner to the party")
   end
 
-  -- mana druida w formie kota/niedzwiedzia (z wiadomosci addonu)
+  -- druid mana in cat/bear form (from the addon message)
   if duet and P.class == "DRUID" and P.mana and P.manaMax and P.manaMax > 0 then
-    F.extra:SetText(string.format("Mana w formie: %d / %d", math.floor(P.mana), math.floor(P.manaMax)))
+    F.extra:SetText(string.format("Mana in form: %d / %d", math.floor(P.mana), math.floor(P.manaMax)))
   else
     F.extra:SetText("")
   end
 
   local myLvl = UnitLevel("player")
-  local xpLine = "Ty: " .. XpText(myLvl, Num(UnitXP("player")), Num(UnitXPMax("player")))
+  local xpLine = "You: " .. XpText(myLvl, Num(UnitXP("player")), Num(UnitXPMax("player")))
   if duet and P.level then
     xpLine = xpLine .. "   " .. (name or "Partner") .. ": " .. XpText(P.level, P.xp, P.xpMax)
-    if math.abs(P.level - myLvl) >= 2 then xpLine = xpLine .. "\n|cffff8800Roznica poziomow: " .. math.abs(P.level - myLvl) .. "|r" end
+    if math.abs(P.level - myLvl) >= 2 then xpLine = xpLine .. "\n|cffff8800Level difference: " .. math.abs(P.level - myLvl) .. "|r" end
   end
   F.xp:SetText(xpLine)
 
@@ -936,7 +941,7 @@ function RefreshUI()
   for i, g in ipairs(SortedGoals()) do
     if not g.done and shown < 3 then shown = shown + 1 open[#open + 1] = i .. ". " .. g.text end
   end
-  F.goals:SetText(#open > 0 and ("|cffffd100Cele:|r\n" .. table.concat(open, "\n")) or "|cff888888Cele: /duet cel <tekst>|r")
+  F.goals:SetText(#open > 0 and ("|cffffd100Goals:|r\n" .. table.concat(open, "\n")) or "|cff888888Goals: /duet goal <text>|r")
   Layout()
 end
 
@@ -949,10 +954,10 @@ F:SetScript("OnUpdate", function(_, dt)
 end)
 
 ---------------------------------------------------------------------------
--- Gdzie jest partner: strzalka na ekranie, znacznik na mapie swiata i minimapie
--- Pozycje bierzemy z C_Map dla czlonka party; gdy gra jej nie poda,
--- uzywamy pozycji wyslanej przez addon partnera (PO co ~3 s w ruchu).
--- W lochach gra nie podaje pozycji: wtedy strzalka pokazuje tylko "w lochu".
+-- Where is the partner: on-screen arrow, marker on the world map and minimap
+-- Positions come from C_Map for the party member; when the game does not provide one,
+-- we use the position sent by the partner's addon (PO every ~3 s while moving).
+-- In dungeons the game gives no position: then the arrow only shows "in dungeon".
 ---------------------------------------------------------------------------
 local LOC = {}
 local function MapPos(mapID, unit)
@@ -965,7 +970,7 @@ local function MapPos(mapID, unit)
   return x, y
 end
 
--- przelicz pozycje z jednej mapy na inna (przez wspolrzedne swiata)
+-- convert a position from one map to another (via world coordinates)
 local function ConvertPos(fromMap, x, y, toMap)
   if fromMap == toMap then return x, y end
   if not (C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
@@ -978,7 +983,7 @@ local function ConvertPos(fromMap, x, y, toMap)
   return nx, ny
 end
 
--- pozycja partnera na podanej mapie
+-- partner position on the given map
 local function PartnerPosOn(mapID)
   local unit = PartnerUnit()
   if unit then
@@ -996,7 +1001,7 @@ local function MyMap()
   if ok and m and not IsSecret(m) then return m end
 end
 
--- odleglosc w jardach i kat (jak GetPlayerFacing: 0 = polnoc, przeciwnie do wskazowek zegara)
+-- distance in yards and angle (like GetPlayerFacing: 0 = north, counter-clockwise)
 local function PartnerVector()
   local map = MyMap()
   if not map then return nil end
@@ -1008,11 +1013,11 @@ local function PartnerVector()
     local ok, mw, mh = pcall(C_Map.GetMapWorldSize, map)
     if ok and mw and mw > 0 then w, h = mw, mh end
   end
-  local dx, dy = (tx - px) * w, (ty - py) * h -- dx: wschod, dy: poludnie
+  local dx, dy = (tx - px) * w, (ty - py) * h -- dx: east, dy: south
   return math.sqrt(dx * dx + dy * dy), math.atan2(-dx, -dy)
 end
 
--- wysylka wlasnej pozycji (poza lochami, tylko gdy sie ruszamy)
+-- send our own position (outside dungeons, only while moving)
 local lastSentPos, lastPosAt = "", 0
 local function SendPosition()
   if not IsInGroup() or (IsInInstance and IsInInstance()) then return end
@@ -1034,7 +1039,7 @@ local function PartnerColor()
   return 0.3, 1, 0.3
 end
 
--- 1) strzalka na ekranie
+-- 1) on-screen arrow
 local function CreateArrow()
   local A = CreateFrame("Frame", "DuetPartnerArrow", UIParent)
   A:SetSize(64, 80)
@@ -1064,7 +1069,7 @@ end
 local function UpdateArrow(dist, angle)
   local A = LOC.arrow
   if not A then return end
-  local mode = CDB.arrow or "auto" -- auto = gdy dalej niz 40 jardow
+  local mode = CDB.arrow or "auto" -- auto = when farther than 40 yards
   local unit = PartnerUnit()
   if mode == "off" or not unit then if A:IsShown() then A:Hide() end return end
   local r, g, b = PartnerColor()
@@ -1076,7 +1081,7 @@ local function UpdateArrow(dist, angle)
       A:Show()
       A.arrow:SetAlpha(0.25)
       A.arrow:SetRotation(0)
-      A.dist:SetText(inInst and "w lochu: brak pozycji" or "brak pozycji")
+      A.dist:SetText(inInst and "in dungeon: no position" or "no position")
     else
       A:Hide()
     end
@@ -1092,7 +1097,7 @@ local function UpdateArrow(dist, angle)
   A.dist:SetText(string.format("%d yd", math.floor(dist + 0.5)))
 end
 
--- 2) znacznik na mapie swiata (duza pinezka w kolorze klasy z pulsem)
+-- 2) world map marker (big class-colored pin with a pulse)
 local function CreateWorldPin()
   if not (WorldMapFrame and WorldMapFrame.GetCanvas) then return end
   local canvas = WorldMapFrame:GetCanvas()
@@ -1105,7 +1110,7 @@ local function CreateWorldPin()
   pin.ring:SetPoint("CENTER")
   pin.ring:SetSize(64, 64)
   pin.dot = pin:CreateTexture(nil, "ARTWORK")
-  pin.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask") -- biale kolko, barwione na kolor klasy
+  pin.dot:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask") -- white circle, tinted with the class color
   pin.dot:SetAllPoints()
   pin.label = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   pin.label:SetPoint("BOTTOM", pin, "TOP", 0, 2)
@@ -1134,7 +1139,7 @@ local function UpdateWorldPin()
   pin:Show()
 end
 
--- 3) minimapa: wyrazna ikona, na krawedzi gdy partner jest poza zasiegiem
+-- 3) minimap: clear icon, on the edge when the partner is out of range
 local MINIMAP_RADIUS = { [0] = 233.3, 200, 166.7, 133.3, 100, 66.7 }
 local function CreateMinimapPin()
   if not Minimap then return end
@@ -1199,14 +1204,14 @@ local function CreateLocator()
 end
 
 ---------------------------------------------------------------------------
--- Paladyn: licznik seala (ikona z odliczaniem + pasek)
--- W walce aury sa "secret", wiec czas liczymy od rzucenia seala
--- (UNIT_SPELLCAST_SUCCEEDED gracza), a poza walka korygujemy z aury.
--- Judgement zuzywa seal.
+-- Paladin: seal timer (icon with countdown + bar)
+-- In combat auras are "secret", so we count time from the seal cast
+-- (the player's UNIT_SPELLCAST_SUCCEEDED) and correct it from the aura out of combat.
+-- Judgement consumes the seal.
 ---------------------------------------------------------------------------
 local SEAL_DURATION = 30
 local JUDGEMENT = 20271
-local SL -- ramka licznika
+local SL -- timer frame
 local seal = { expires = nil, duration = SEAL_DURATION, icon = nil, name = nil }
 
 local function SealSpellInfo(spellID)
@@ -1221,7 +1226,7 @@ local function SealTexture(spellID)
   return (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID)) or (GetSpellTexture and GetSpellTexture(spellID))
 end
 
--- poza walka: odczyt prawdziwego czasu z aury
+-- out of combat: read the real time from the aura
 local function SyncSealFromAura()
   if InCombat() or not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
   for i = 1, 40 do
@@ -1235,13 +1240,13 @@ local function SyncSealFromAura()
       return
     end
   end
-  seal.expires = nil -- brak seala
+  seal.expires = nil -- no seal
 end
 
 local function SealColor(left)
-  if left > 10 then return 1, 0.82, 0.2 end -- zloty
-  if left > 5 then return 1, 0.5, 0.1 end   -- pomaranczowy
-  return 1, 0.15, 0.1                       -- czerwony
+  if left > 10 then return 1, 0.82, 0.2 end -- gold
+  if left > 5 then return 1, 0.5, 0.1 end   -- orange
+  return 1, 0.15, 0.1                       -- red
 end
 
 local warned5
@@ -1262,18 +1267,18 @@ local function UpdateSealDisplay()
     SL.time:SetText(left >= 10 and string.format("%d", left) or string.format("%.1f", left))
     SL.time:SetTextColor(r, g, b)
     SL.name:SetText(seal.name or "Seal")
-    -- puls ponizej 5 s
+    -- pulse below 5 s
     SL.glow:SetAlpha(left <= 5 and (0.35 + 0.35 * math.sin(GetTime() * 8)) or 0)
     if left <= 5 and not warned5 then warned5 = true if CDB.sealSound then Sound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_2) end end
     if left > 5 then warned5 = false end
   elseif InCombat() then
-    -- w walce bez seala: wyszarzona ikona i czerwony napis
+    -- in combat without a seal: greyed-out icon and red text
     if not SL:IsShown() then SL:Show() end
     SL.icon:SetDesaturated(true)
     SL.icon:SetVertexColor(1, 0.4, 0.4)
     SL.bar:SetValue(0)
     SL.time:SetText("")
-    SL.name:SetText("|cffff3030BRAK SEALA|r")
+    SL.name:SetText("|cffff3030NO SEAL|r")
     SL.glow:SetAlpha(0.5 + 0.3 * math.sin(GetTime() * 6))
   else
     if SL:IsShown() then SL:Hide() end
@@ -1286,7 +1291,7 @@ local function OnPlayerCast(spellID)
     seal.icon = SealTexture(spellID) or seal.icon
     seal.name = SpellName(spellID) or seal.name
     warned5 = false
-    -- poza walka zaraz poprawimy z aury (czas z Forever, jesli inny niz 30 s)
+    -- out of combat we correct from the aura right away (Forever time, if different from 30 s)
     C_Timer.After(0.3, SyncSealFromAura)
   elseif spellID == JUDGEMENT and not IsSecret(spellID) then
     seal.expires = nil
@@ -1302,7 +1307,7 @@ local function CreateSealTimer()
   else
     SL:SetPoint("CENTER", UIParent, "CENTER", 0, -120)
   end
-  -- ikona z ramka
+  -- icon with border
   SL.icon = SL:CreateTexture(nil, "ARTWORK")
   SL.icon:SetSize(36, 36)
   SL.icon:SetPoint("LEFT", 2, 0)
@@ -1313,7 +1318,7 @@ local function CreateSealTimer()
   iconBorder:SetPoint("BOTTOMRIGHT", SL.icon, 2, -2)
   iconBorder:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10 })
   iconBorder:SetBackdropBorderColor(1, 0.82, 0.2, 0.9)
-  -- swiecenie przy koncu
+  -- glow near the end
   SL.glow = SL:CreateTexture(nil, "OVERLAY")
   SL.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
   SL.glow:SetBlendMode("ADD")
@@ -1321,7 +1326,7 @@ local function CreateSealTimer()
   SL.glow:SetSize(70, 70)
   SL.glow:SetPoint("CENTER", SL.icon, "CENTER")
   SL.glow:SetAlpha(0)
-  -- pasek
+  -- bar
   SL.bar = CreateFrame("StatusBar", nil, SL)
   SL.bar:SetPoint("BOTTOMLEFT", SL.icon, "BOTTOMRIGHT", 8, 1)
   SL.bar:SetPoint("RIGHT", SL, "RIGHT", -2, 0)
@@ -1340,7 +1345,7 @@ local function CreateSealTimer()
   SL.name:SetPoint("BOTTOMLEFT", SL.bar, "TOPLEFT", 1, 3)
   SL.time = SL:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   SL.time:SetPoint("BOTTOMRIGHT", SL.bar, "TOPRIGHT", -1, 1)
-  -- przesuwanie: Shift + przeciagnij
+  -- moving: Shift + drag
   SL:SetMovable(true)
   SL:EnableMouse(true)
   SL:RegisterForDrag("LeftButton")
@@ -1353,7 +1358,7 @@ local function CreateSealTimer()
   SL:Hide()
 end
 
--- ramka do odswiezania (dziala tez, gdy licznik jest ukryty)
+-- refresh frame (also works while the timer is hidden)
 local sealTicker = CreateFrame("Frame")
 local sealAcc = 0
 sealTicker:SetScript("OnUpdate", ns.Safe(function(_, dt)
@@ -1365,10 +1370,10 @@ sealTicker:SetScript("OnUpdate", ns.Safe(function(_, dt)
 end))
 
 ---------------------------------------------------------------------------
--- Druid: pasek many w formie kota/niedzwiedzia (osobny, przesuwany)
--- Mana gracza moze byc "secret" w walce: podajemy ja do paska bez liczenia.
+-- Druid: mana bar in cat/bear form (separate, movable)
+-- Player mana can be "secret" in combat: we feed it to the bar without arithmetic.
 ---------------------------------------------------------------------------
-local CM -- pasek
+local CM -- bar
 local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
 
 local function InManalessForm()
@@ -1390,7 +1395,7 @@ end
 local function UpdateCatMana()
   if not CM then return end
   local form = InManalessForm()
-  if form == nil then return end -- nie wiemy: zostaw jak jest
+  if form == nil then return end -- unknown: leave as is
   local show = CDB.catMana ~= false and form
   if CM:IsShown() ~= show then CM:SetShown(show) end
   if show then UpdateCatManaValue() end
@@ -1441,18 +1446,18 @@ local function CreateCatManaBar()
 end
 
 ---------------------------------------------------------------------------
--- Paladyn: przycisk "najlepszy blessing dla klasy celu"
--- Zwykle makro nie umie sprawdzic klasy celu, wiec robimy secure button.
--- Atrybuty mozna zmieniac tylko poza walka; w walce zostaje ostatni wybor,
--- dlatego czlonka grupy wiazemy na stale z jego tokenem (party1 itd.), a nie "target".
+-- Paladin: "best blessing for the target's class" button
+-- A normal macro cannot check the target's class, so we use a secure button.
+-- Attributes can only be changed out of combat; in combat the last choice stays,
+-- so a group member is bound permanently to their token (party1 etc.), not to "target".
 ---------------------------------------------------------------------------
 local BLESS = { might = 19740, wisdom = 19742, kings = 20217, salvation = 1038, light = 19977, sanctuary = 20911 }
 local BLESS_DEFAULT = {
-  WARRIOR = "might", ROGUE = "might", DRUID = "might", -- Julcia gra feralem
+  WARRIOR = "might", ROGUE = "might", DRUID = "might", -- partner plays feral
   HUNTER = "wisdom", MAGE = "wisdom", WARLOCK = "wisdom", PRIEST = "wisdom", SHAMAN = "wisdom", PALADIN = "wisdom",
   SELF = "might",
 }
-local BB -- przycisk
+local BB -- button
 local blessPending = false
 
 local function BlessingFor(unit)
@@ -1474,7 +1479,7 @@ end
 local function UpdateBlessButton()
   if not BB then return end
   if InCombatLockdown() then
-    if BB.lockedUnit == "target" and BB:IsShown() then BB.label:SetText("(walka)") end
+    if BB.lockedUnit == "target" and BB:IsShown() then BB.label:SetText("(combat)") end
     return
   end
   BB:SetShown(CDB.blessBtn ~= false)
@@ -1489,14 +1494,14 @@ local function UpdateBlessButton()
   BB.lockedUnit = bound
   local tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id))
   if tex then BB.icon:SetTexture(tex) end
-  local who = unit == "player" and "ty" or (UnitName(unit) or "?")
+  local who = unit == "player" and "you" or (UnitName(unit) or "?")
   BB.label:SetText(who)
   BB.info = (name or choice) .. " -> " .. who
 end
 
 local function CreateBlessButton()
   if myClass ~= "PALADIN" or BB then return end
-  if InCombatLockdown() then blessPending = true return end -- /reload w walce: tworzymy po walce
+  if InCombatLockdown() then blessPending = true return end -- /reload in combat: create after combat
   blessPending = false
   BB = CreateFrame("Button", "DuetBlessingButton", UIParent, "SecureActionButtonTemplate")
   BB:SetSize(34, 34)
@@ -1504,7 +1509,7 @@ local function CreateBlessButton()
   if CDB.blessPos then BB:SetPoint(CDB.blessPos[1], UIParent, CDB.blessPos[2], CDB.blessPos[3], CDB.blessPos[4])
   else BB:SetPoint("CENTER", UIParent, "CENTER", -200, -150) end
   BB:RegisterForClicks("AnyUp", "AnyDown")
-  BB:SetAttribute("useOnKeyDown", false) -- dziala na puszczenie: myszka i /click
+  BB:SetAttribute("useOnKeyDown", false) -- fires on release: mouse and /click
   BB.icon = BB:CreateTexture(nil, "ARTWORK")
   BB.icon:SetAllPoints()
   BB.icon:SetTexture(134400)
@@ -1520,10 +1525,10 @@ local function CreateBlessButton()
   end)
   BB:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Duet: najlepszy blessing")
+    GameTooltip:AddLine("Duet: best blessing")
     GameTooltip:AddLine(self.info or "", 1, 1, 1)
-    if InCombatLockdown() then GameTooltip:AddLine("W walce zostaje wybor sprzed walki", 1, 0.5, 0) end
-    GameTooltip:AddLine("Shift + przeciagnij, aby przesunac", 0.6, 0.6, 0.6)
+    if InCombatLockdown() then GameTooltip:AddLine("In combat the pre-combat choice stays", 1, 0.5, 0) end
+    GameTooltip:AddLine("Shift + drag to move", 0.6, 0.6, 0.6)
     GameTooltip:Show()
   end)
   BB:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1532,18 +1537,21 @@ end
 
 local function BlessCommand(rest)
   local cls, choice = rest:match("^(%S+)%s+(%S+)$")
-  local map = { wojownik = "WARRIOR", lotr = "ROGUE", druid = "DRUID", lowca = "HUNTER", mag = "MAGE", warlock = "WARLOCK",
-                kaplan = "PRIEST", szaman = "SHAMAN", paladyn = "PALADIN", ja = "SELF" }
+  -- English class names; old Polish names kept as silent aliases
+  local map = { warrior = "WARRIOR", rogue = "ROGUE", druid = "DRUID", hunter = "HUNTER", mage = "MAGE", warlock = "WARLOCK",
+                priest = "PRIEST", shaman = "SHAMAN", paladin = "PALADIN", self = "SELF",
+                wojownik = "WARRIOR", lotr = "ROGUE", lowca = "HUNTER", mag = "MAGE", kaplan = "PRIEST", szaman = "SHAMAN",
+                paladyn = "PALADIN", ja = "SELF" }
   if cls and map[cls:lower()] and BLESS[choice:lower()] then
     CDB.bless = CDB.bless or {}
     CDB.bless[map[cls:lower()]] = choice:lower()
-    Print("Blessing dla " .. cls .. ": " .. (SpellName(BLESS[choice:lower()]) or choice))
-    if InCombatLockdown() then Print("Przycisk zmieni sie po walce.") end
+    Print("Blessing for " .. cls .. ": " .. (SpellName(BLESS[choice:lower()]) or choice))
+    if InCombatLockdown() then Print("The button will change after combat.") end
     UpdateBlessButton()
   else
-    Print("Uzycie: /duet bless <klasa> <might/wisdom/kings/salvation/light/sanctuary>")
-    Print("Klasy: wojownik, lotr, druid, lowca, mag, warlock, kaplan, szaman, paladyn, ja")
-    Print("Makro na klawisz: /click DuetBlessingButton LeftButton")
+    Print("Usage: /duet bless <class> <might/wisdom/kings/salvation/light/sanctuary>")
+    Print("Classes: warrior, rogue, druid, hunter, mage, warlock, priest, shaman, paladin, self")
+    Print("Macro for a key: /click DuetBlessingButton LeftButton")
     for k, v in pairs(BLESS_DEFAULT) do
       local c = (CDB.bless and CDB.bless[k]) or v
       Print("  " .. k .. ": " .. c)
@@ -1552,7 +1560,7 @@ local function BlessCommand(rest)
 end
 
 ---------------------------------------------------------------------------
--- Zdarzenia
+-- Events
 ---------------------------------------------------------------------------
 local E = CreateFrame("Frame")
 local statusTimer, refreshTimer = 0, 0
@@ -1560,16 +1568,16 @@ E:SetScript("OnUpdate", function(_, dt)
   statusTimer = statusTimer + dt
   if statusTimer > 15 then statusTimer = 0 SendStatus() end
   refreshTimer = refreshTimer + dt
-  -- zdarzenia tylko oznaczaja "do odswiezenia"; rysujemy max 5x/s, a i tak co 1 s (zasieg, status)
+  -- events only mark "needs refresh"; we redraw at most 5x/s, and at least every 1 s (range, status)
   if (dirty and refreshTimer > 0.2) or refreshTimer > 1 then refreshTimer = 0 RefreshUI() end
 end)
 
--- wiele GROUP_ROSTER_UPDATE pod rzad = jedno HI
+-- many GROUP_ROSTER_UPDATE in a row = one HI
 local helloScheduled = false
 local shiftStatusPending = false
 local function Hello()
   helloScheduled = false
-  -- cele wysylamy w odpowiedzi na HI partnera, gdy znamy juz jego wersje
+  -- goals are sent in reply to the partner's HI, once we know their version
   if IsInGroup() then Send("HI", VERSION, myClass, "1") SendStatus(true) end
 end
 local function ScheduleHello()
@@ -1579,7 +1587,7 @@ local function ScheduleHello()
 end
 
 local function OnRoster()
-  -- partner z tej sesji wyszedl z grupy: czyscimy jego dane
+  -- the session partner left the group: clear their data
   if P.name and not UnitByName(P.name) then ResetPartnerState() end
   if not IsInGroup() then wipe(queue) end
 end
@@ -1600,9 +1608,9 @@ E:SetScript("OnEvent", function(_, event, ...)
     if DB.seal == nil then DB.seal = true end
     if DB.buffs == nil then DB.buffs = true end
     if DB.sound == nil then DB.sound = true end
-    -- 0.2.0 zapisywal automatycznie wykrytego partnera na stale; od 0.2.1 tylko reczny wybor
+    -- 0.2.0 saved the auto-detected partner permanently; since 0.2.1 only a manual choice is saved
     if (DB.schema or 1) < 2 then
-      if DB.partner then Print("Partner nie jest juz zapamietywany automatycznie. Na stale: /duet partner " .. DB.partner) end
+      if DB.partner then Print("The partner is no longer remembered automatically. To keep it: /duet partner " .. DB.partner) end
       DB.partner = nil
       DB.schema = 2
     end
@@ -1618,10 +1626,10 @@ E:SetScript("OnEvent", function(_, event, ...)
     if DB.pos then F:ClearAllPoints() F:SetPoint(DB.pos[1], UIParent, DB.pos[2], DB.pos[3], DB.pos[4]) end
     C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
     BuildSpellNames()
-    for _, fn in ipairs(ns.onLoad) do local ok, err = pcall(fn) if not ok then Print("Blad modulu: " .. tostring(err)) end end
-    Print("v" .. VERSION .. " zaladowany. /duet pomoc")
+    for _, fn in ipairs(ns.onLoad) do local ok, err = pcall(fn) if not ok then Print("Module error: " .. tostring(err)) end end
+    Print("v" .. VERSION .. " loaded. /duet help")
   elseif not DB then
-    return -- zdarzenia przed zaladowaniem zapisanych ustawien
+    return -- events before the saved settings are loaded
   elseif event == "CHAT_MSG_ADDON" then
     if ... == PREFIX then OnAddonMessage(...) end
     return
@@ -1631,7 +1639,7 @@ E:SetScript("OnEvent", function(_, event, ...)
     return
   elseif event == "UPDATE_SHAPESHIFT_FORM" or event == "UNIT_DISPLAYPOWER" then
     if event == "UPDATE_SHAPESHIFT_FORM" or ... == "player" then UpdateCatMana() end
-    -- partner widzi mane w formie szybciej (max 1 status na 3 s, kolejka trzyma tylko najnowszy)
+    -- the partner sees form mana sooner (max 1 status per 3 s, the queue keeps only the newest)
     if event == "UPDATE_SHAPESHIFT_FORM" and myClass == "DRUID" and not shiftStatusPending then
       shiftStatusPending = true
       C_Timer.After(3, function() shiftStatusPending = false SendStatus() end)
@@ -1672,7 +1680,7 @@ for _, ev in ipairs({ "ADDON_LOADED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "
                       "UPDATE_SHAPESHIFT_FORM" }) do
   pcall(E.RegisterEvent, E, ev)
 end
--- UNIT_DISPLAYPOWER tylko dla gracza (inaczej leci dla kazdej jednostki w okolicy)
+-- UNIT_DISPLAYPOWER for the player only (otherwise it fires for every unit nearby)
 if E.RegisterUnitEvent then
   pcall(E.RegisterUnitEvent, E, "UNIT_DISPLAYPOWER", "player")
   pcall(E.RegisterUnitEvent, E, "UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -1682,15 +1690,15 @@ else
 end
 
 ---------------------------------------------------------------------------
--- Komendy
+-- Commands
 ---------------------------------------------------------------------------
 local function Toggle(key, arg, label)
   if arg == "on" then DB[key] = true elseif arg == "off" then DB[key] = false else DB[key] = not DB[key] end
-  Print(label .. ": " .. (DB[key] and "wlaczone" or "wylaczone"))
+  Print(label .. ": " .. (DB[key] and "on" or "off"))
   RefreshUI()
 end
 
--- "julcia" -> "Julcia" (realm zostaje bez zmian)
+-- "julcia" -> "Julcia" (the realm part stays unchanged)
 local function NormalizeName(s)
   s = Clean(s):gsub("^%s+", ""):gsub("%s+$", "")
   if s == "" then return nil end
@@ -1703,97 +1711,105 @@ local function NormalizeName(s)
 end
 
 SLASH_DUETFOREVER1 = "/duet"
+-- old (v0.3.x, Polish) subcommand names stay as silent aliases for the English ones
+ns.CmdAlias = {
+  cel = "goal", cele = "goals", usun = "delete", questy = "quests", buffy = "buffs", dzwiek = "sound",
+  tryb = "mode", strzalka = "arrow", mapa = "map", kotmana = "catmana", zloto = "gold", sprzedaj = "sell",
+  ziola = "nodes", dlajulci = "forpartner", dlapartnera = "forpartner", material = "mat", profesje = "profs",
+  farma = "farm", trasa = "route", loch = "dungeon",
+}
 SlashCmdList.DUETFOREVER = function(msg)
   if not DB then return end
   local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = (cmd or ""):lower()
+  if not ns.slash[cmd] then cmd = ns.CmdAlias[cmd] or cmd end
   if cmd == "" then DB.shown = not DB.shown RefreshUI()
   elseif ns.slash[cmd] then
     ns.slash[cmd](rest)
   elseif cmd == "partner" then
     DB.partner = NormalizeName(rest)
     ResetPartnerState()
-    Print("Partner: " .. (DB.partner or "automatycznie (pierwsza osoba z addonem w grupie, na te sesje)"))
+    Print("Partner: " .. (DB.partner or "automatic (first group member with the addon, for this session)"))
     ScheduleHello()
-  elseif cmd == "cel" then AddGoal(rest)
-  elseif cmd == "cele" then ListGoals()
-  elseif cmd == "ok" then ToggleGoal(rest)
-  elseif cmd == "usun" then DeleteGoal(rest)
-  elseif cmd == "questy" then RequestDiff()
+  elseif cmd == "goal" then AddGoal(rest)
+  elseif cmd == "goals" then ListGoals()
+  elseif cmd == "ok" or cmd == "done" then ToggleGoal(rest)
+  elseif cmd == "delete" then DeleteGoal(rest)
+  elseif cmd == "quests" then RequestDiff()
   elseif cmd == "ping" then Ping(rest:lower())
-  elseif cmd == "seal" then Toggle("seal", rest, "Przypomnienie o sealu")
-  elseif cmd == "buffy" then Toggle("buffs", rest, "Przypomnienia o buffach")
-  elseif cmd == "dzwiek" then Toggle("sound", rest, "Dzwieki")
-  elseif cmd == "tryb" then
+  elseif cmd == "seal" then Toggle("seal", rest, "Seal reminder")
+  elseif cmd == "buffs" then Toggle("buffs", rest, "Buff reminders")
+  elseif cmd == "sound" then Toggle("sound", rest, "Sounds")
+  elseif cmd == "mode" then
     rest = rest:lower()
     if rest == "solo" or rest == "duet" or rest == "auto" then CDB.mode = rest end
-    Print("Tryb: " .. CDB.mode .. " (auto = okno partnera tylko gdy jest w party)")
+    Print("Mode: " .. CDB.mode .. " (auto = partner window only when they are in the party)")
     RefreshUI()
   elseif cmd == "solo" then
     if rest == "on" then CDB.solo = true elseif rest == "off" then CDB.solo = false else CDB.solo = not CDB.solo end
-    Print("Podpowiedzi profilu postaci: " .. (CDB.solo and "wlaczone" or "wylaczone"))
+    Print("Character profile hints: " .. (CDB.solo and "on" or "off"))
     RefreshUI()
   elseif cmd == "bless" then BlessCommand(rest)
   elseif cmd == "blessbtn" then
-    if InCombatLockdown() then Print("Poza walka, prosze.") return end
-    if not BB then Print("Przycisk blessingu jest tylko dla paladyna.") return end
+    if InCombatLockdown() then Print("Out of combat, please.") return end
+    if not BB then Print("The blessing button is for paladins only.") return end
     CDB.blessBtn = CDB.blessBtn == false
-    Print("Przycisk blessingu: " .. (CDB.blessBtn and "widoczny" or "ukryty"))
+    Print("Blessing button: " .. (CDB.blessBtn and "visible" or "hidden"))
     UpdateBlessButton()
-  elseif cmd == "strzalka" then
+  elseif cmd == "arrow" then
     rest = rest:lower()
     if rest == "on" or rest == "off" or rest == "auto" then CDB.arrow = rest end
-    Print("Strzalka do partnera: " .. (CDB.arrow or "auto") .. " (auto = gdy dalej niz 40 jardow; Shift + przeciagnij, aby przesunac)")
-  elseif cmd == "mapa" then
+    Print("Arrow to partner: " .. (CDB.arrow or "auto") .. " (auto = when farther than 40 yards; Shift + drag to move)")
+  elseif cmd == "map" then
     if rest == "on" then CDB.mapPin = true elseif rest == "off" then CDB.mapPin = false else CDB.mapPin = CDB.mapPin == false end
-    Print("Znacznik partnera na mapie i minimapie: " .. (CDB.mapPin ~= false and "wlaczony" or "wylaczony"))
+    Print("Partner marker on map and minimap: " .. (CDB.mapPin ~= false and "on" or "off"))
   elseif cmd == "sealtimer" then
-    if not SL then Print("Licznik seala jest tylko dla paladyna.") return end
-    if rest == "dzwiek" then
+    if not SL then Print("The seal timer is for paladins only.") return end
+    if rest == "sound" or rest == "dzwiek" then
       CDB.sealSound = not CDB.sealSound
-      Print("Dzwiek 5 s przed koncem seala: " .. (CDB.sealSound and "wlaczony" or "wylaczony"))
+      Print("Sound 5 s before the seal ends: " .. (CDB.sealSound and "on" or "off"))
       return
     end
     if rest == "on" then CDB.sealTimer = true elseif rest == "off" then CDB.sealTimer = false else CDB.sealTimer = CDB.sealTimer == false end
-    Print("Licznik seala: " .. (CDB.sealTimer ~= false and "wlaczony" or "wylaczony") .. " (Shift + przeciagnij, aby przesunac)")
+    Print("Seal timer: " .. (CDB.sealTimer ~= false and "on" or "off") .. " (Shift + drag to move)")
     UpdateSealDisplay()
   elseif cmd == "sealtest" then
-    if not SL then Print("Licznik seala jest tylko dla paladyna.") return end
+    if not SL then Print("The seal timer is for paladins only.") return end
     seal.expires, seal.duration, seal.name = GetTime() + SEAL_DURATION, SEAL_DURATION, "Seal (test)"
     warned5 = false
-    Print("Testowy seal na 30 s")
-  elseif cmd == "kotmana" then
-    if not CM then Print("Pasek many w formie jest tylko dla druida.") return end
+    Print("Test seal for 30 s")
+  elseif cmd == "catmana" then
+    if not CM then Print("The form mana bar is for druids only.") return end
     if rest == "on" then CDB.catMana = true elseif rest == "off" then CDB.catMana = false else CDB.catMana = CDB.catMana == false end
-    Print("Pasek many w formie kota/niedzwiedzia: " .. (CDB.catMana ~= false and "wlaczony" or "wylaczony") .. " (Shift + przeciagnij, aby przesunac)")
+    Print("Cat/bear form mana bar: " .. (CDB.catMana ~= false and "on" or "off") .. " (Shift + drag to move)")
     UpdateCatMana()
   elseif cmd == "xpreset" then
     XPS.gained, XPS.start = 0, nil
-    Print("Licznik XP/h wyzerowany")
+    Print("XP/h counter reset")
   elseif cmd == "reset" then
     DB.pos = nil F:ClearAllPoints() F:SetPoint("LEFT", UIParent, "LEFT", 30, 80)
-    Print("Pozycja okna przywrocona")
+    Print("Window position reset")
   else
-    Print("Komendy:")
-    Print("/duet - pokaz/ukryj okno (przeciagnij myszka, aby przesunac)")
-    Print("/duet partner <Imie> - ustaw partnera na stale (puste = automatycznie)")
-    Print("/duet cel <tekst>, /duet cele, /duet ok <nr>, /duet usun <nr> - wspolne cele")
-    Print("/duet questy - porownaj questy z partnerem")
-    Print("/duet ping czekaj / gotowe / mana / chodz / pull / innervate / sos")
-    Print("/duet seal, /duet buffy, /duet dzwiek [on/off] - przypomnienia")
-    Print("/duet tryb auto / solo / duet - kiedy pokazywac okno partnera")
-    Print("/duet solo [on/off] - podpowiedzi profilu postaci, /duet xpreset - zeruj XP/h")
-    if myClass == "DRUID" then Print("/duet kotmana [on/off] - pasek many w formie kota/niedzwiedzia") end
-    Print("/duet strzalka auto / on / off, /duet mapa [on/off] - gdzie jest partner")
-    if myClass == "PALADIN" then Print("/duet sealtimer [on/off/dzwiek], /duet sealtest - licznik seala") end
-    if myClass == "PALADIN" then Print("/duet bless - blessing per klasa, /duet blessbtn - pokaz/ukryj przycisk") end
+    Print("Commands:")
+    Print("/duet - show/hide the window (drag with the mouse to move)")
+    Print("/duet partner <Name> - set the partner permanently (empty = automatic)")
+    Print("/duet goal <text>, /duet goals, /duet done <no>, /duet delete <no> - shared goals")
+    Print("/duet quests - compare quests with your partner")
+    Print("/duet ping wait / ready / mana / come / pull / innervate / sos")
+    Print("/duet seal, /duet buffs, /duet sound [on/off] - reminders")
+    Print("/duet mode auto / solo / duet - when to show the partner window")
+    Print("/duet solo [on/off] - character profile hints, /duet xpreset - reset XP/h")
+    if myClass == "DRUID" then Print("/duet catmana [on/off] - mana bar in cat/bear form") end
+    Print("/duet arrow auto / on / off, /duet map [on/off] - where your partner is")
+    if myClass == "PALADIN" then Print("/duet sealtimer [on/off/sound], /duet sealtest - seal timer") end
+    if myClass == "PALADIN" then Print("/duet bless - blessing per class, /duet blessbtn - show/hide the button") end
     for _, line in ipairs(ns.help) do Print(line) end
-    Print("/duet reset - przywroc pozycje okna")
+    Print("/duet reset - reset the window position")
   end
 end
 
 ---------------------------------------------------------------------------
--- API dla modulow (Loot.lua, Field.lua, Dungeon.lua): wspolne narzedzia
+-- API for modules (Loot.lua, Field.lua, Farm.lua, Dungeon.lua): shared helpers
 ---------------------------------------------------------------------------
 ns.Print, ns.Send, ns.Enqueue, ns.Sound, ns.BigText = Print, Send, Enqueue, Sound, BigText
 ns.IsSecret, ns.Num, ns.NumIn, ns.Clean, ns.Utf8Cut, ns.InCombat = IsSecret, Num, NumIn, Clean, Utf8Cut, InCombat

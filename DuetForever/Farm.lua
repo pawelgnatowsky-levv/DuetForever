@@ -1,5 +1,5 @@
--- Duet Forever: respawn timer obozow, oplacalnosc mobow (XP/min, zloto/min), trasa questow obojga
--- Bez combat logu (w Forever ograniczony): zabicia widzimy z celu, lootu i nameplate'ow.
+-- Duet Forever: camp respawn timers, mob profitability (XP/min, gold/min), shared quest route
+-- No combat log (limited in Forever): kills are detected from the target, loot and nameplates.
 local _, ns = ...
 if not ns or not ns.handlers then return end
 
@@ -8,11 +8,11 @@ ns.Farm = Fm
 local Print, IsSecret, Enqueue = ns.Print, ns.IsSecret, ns.Enqueue
 local function Now() return GetTime() end
 
-local DEFAULT_RESPAWN = 300 -- typowy respawn w otwartym swiecie (5 min), dopoki nie nauczymy sie lepszego
-local CAMP_RADIUS = 45      -- jardy: zabicia tego samego moba blizej niz tyle = jeden oboz
+local DEFAULT_RESPAWN = 300 -- typical open-world respawn (5 min) until we learn a better value
+local CAMP_RADIUS = 45      -- yards: kills of the same mob closer than this = one camp
 
 ---------------------------------------------------------------------------
--- Pomocnicze: pozycja, odleglosc, npcID
+-- Helpers: position, distance, npcID
 ---------------------------------------------------------------------------
 local function MyPos()
   local map = ns.MyMap()
@@ -59,7 +59,7 @@ local function Clock(s)
 end
 
 ---------------------------------------------------------------------------
--- Dane (DB.farm = statystyki mobow, DB.camps = obozy z ostatnimi zabiciami)
+-- Data (DB.farm = mob stats, DB.camps = camps with latest kills)
 ---------------------------------------------------------------------------
 local function FarmDB()
   local db = ns.DB()
@@ -87,11 +87,11 @@ local function RespawnFor(npc)
   local t = {}
   for i, v in ipairs(s.samples) do t[i] = v end
   table.sort(t)
-  return t[math.ceil(#t / 2)], true -- mediana
+  return t[math.ceil(#t / 2)], true -- median
 end
 
 ---------------------------------------------------------------------------
--- Obozy: zabicie -> najblizszy oboz tego moba albo nowy
+-- Camps: a kill -> nearest camp of that mob, or a new one
 ---------------------------------------------------------------------------
 local function CampFor(npc, map, x, y, create)
   local db = FarmDB()
@@ -110,11 +110,11 @@ local function CampFor(npc, map, x, y, create)
   return best
 end
 
--- czas w sesji (GetTime) nie przezywa /reload: zapisujemy znacznik time() obok
+-- session time (GetTime) does not survive /reload, so we store a time() stamp instead
 local function RecordCampKill(npc, map, x, y, from)
   local c = CampFor(npc, map, x, y, true)
   c.n = c.n + 1
-  c.x, c.y = (c.x * 3 + x) / 4, (c.y * 3 + y) / 4 -- srodek obozu dryfuje do zabic
+  c.x, c.y = (c.x * 3 + x) / 4, (c.y * 3 + y) / 4 -- camp center drifts toward the kills
   c.lastKill = time()
   c.by = from
 end
@@ -125,10 +125,10 @@ local function CampLeft(c)
 end
 
 ---------------------------------------------------------------------------
--- Zabicia: cel umiera albo loot z ciala
+-- Kills: the target dies, or loot from the corpse
 ---------------------------------------------------------------------------
-local counted = {}         -- guid -> true (nie liczymy dwa razy)
-local lastKill             -- { npc, at } do przypisania XP i pieniedzy
+local counted = {}         -- guid -> true (never count twice)
+local lastKill             -- { npc, at } to attribute XP and money
 local lastKillAt = 0
 
 local function OnKill(guid, name)
@@ -153,7 +153,7 @@ ns.handlers.KL = function(a, from)
   if npc and map and x and y then RecordCampKill(npc, map, x, y, from) end
 end
 
--- nauka respawnu: zywy mob tego samego typu pojawia sie w obozie po zabiciu
+-- respawn learning: a live mob of the same type shows up in the camp after a kill
 local function OnLiveMob(unit)
   if not ns.Flag(UnitExists, unit) or ns.Flag(UnitIsDead, unit) or ns.Flag(UnitIsPlayer, unit) then return end
   local okG, guid = pcall(UnitGUID, unit)
@@ -169,7 +169,7 @@ local function OnLiveMob(unit)
   local s = NpcStats(npc)
   table.insert(s.samples, since)
   while #s.samples > 9 do table.remove(s.samples, 1) end
-  c.lastKill = 0 -- oboz "wrocil"
+  c.lastKill = 0 -- camp "is back"
   if IsInGroup() then Enqueue("RS^" .. npc .. "^" .. since) end
 end
 
@@ -182,7 +182,7 @@ ns.handlers.RS = function(a)
 end
 
 ---------------------------------------------------------------------------
--- XP i lup: przypisanie do ostatniego zabicia
+-- XP and loot: attributed to the last kill
 ---------------------------------------------------------------------------
 local lastXP, lastXPMax
 local function OnXP()
@@ -231,7 +231,7 @@ local function OnLootClosed()
 end
 
 ---------------------------------------------------------------------------
--- Oplacalnosc
+-- Profitability
 ---------------------------------------------------------------------------
 function Fm.Rates(npc)
   local db = FarmDB()
@@ -241,21 +241,21 @@ function Fm.Rates(npc)
   return { xpMin = s.xp / mins, goldMin = (s.copper + s.value) / mins, kills = s.kills, name = s.name }
 end
 
--- linia do tooltipa moba (dopisywana przez Loot.lua, jesli jest)
+-- line for the mob tooltip (appended by Loot.lua, if present)
 function Fm.MobLine(unit)
   local okG, guid = pcall(UnitGUID, unit)
   local npc = okG and NpcID(guid)
   if not npc then return nil end
   local r = Fm.Rates(npc)
   local lines = {}
-  if r then lines[#lines + 1] = string.format("Oplacalnosc: %d XP/min, %s/min (%d zabitych)", r.xpMin, Money(r.goldMin), r.kills) end
+  if r then lines[#lines + 1] = string.format("Profit: %d XP/min, %s/min (%d kills)", r.xpMin, Money(r.goldMin), r.kills) end
   local resp, learned = RespawnFor(npc)
-  lines[#lines + 1] = "Respawn: " .. Clock(resp) .. (learned and "" or " (szacunek)")
+  lines[#lines + 1] = "Respawn: " .. Clock(resp) .. (learned and "" or " (estimate)")
   return lines
 end
 
 ---------------------------------------------------------------------------
--- Trasa questow: cele z mapy obojga, kolejnosc "najblizszy nastepny"
+-- Quest route: objectives from both maps, order "nearest next"
 ---------------------------------------------------------------------------
 local partnerPOI = {} -- { {id, x, y, map} }
 local function MyQuestPOIs(map)
@@ -265,7 +265,7 @@ local function MyQuestPOIs(map)
   if not ok or type(quests) ~= "table" then return list end
   for _, q in ipairs(quests) do
     if q.questID and q.x and q.y and not IsSecret(q.x) then
-      list[#list + 1] = { id = q.questID, x = q.x, y = q.y, map = map, who = "ty" }
+      list[#list + 1] = { id = q.questID, x = q.x, y = q.y, map = map, who = "you" }
     end
   end
   return list
@@ -276,7 +276,7 @@ function Fm.SendPOIs()
   if not map or not IsInGroup() then return end
   local parts = {}
   for _, p in ipairs(MyQuestPOIs(map)) do parts[#parts + 1] = string.format("%d:%.3f:%.3f", p.id, p.x, p.y) end
-  -- max ~20 celow w jednej wiadomosci (250 bajtow)
+  -- max ~20 objectives per message (250 bytes)
   local msg = "QP^" .. map .. "^" .. table.concat(parts, ",", 1, math.min(#parts, 18))
   Enqueue(msg)
 end
@@ -302,11 +302,11 @@ function Fm.Route()
   for _, p in ipairs(MyQuestPOIs(map)) do seen[p.id] = true pts[#pts + 1] = p end
   for _, p in ipairs(partnerPOI) do
     if p.map == map then
-      if seen[p.id] then for _, q in ipairs(pts) do if q.id == p.id then q.who = "oboje" end end
+      if seen[p.id] then for _, q in ipairs(pts) do if q.id == p.id then q.who = "both" end end
       else pts[#pts + 1] = p end
     end
   end
-  -- najblizszy nastepny od pozycji gracza
+  -- nearest next from the player's position
   local route, cx, cy = {}, px, py
   while #pts > 0 do
     local bi, bd
@@ -323,7 +323,7 @@ function Fm.Route()
 end
 
 ---------------------------------------------------------------------------
--- Wyglad: panel "Farma" (oboz + oplacalnosc + trasa), styl jak panel Duet
+-- Look: "Farm" panel (camps + profitability + route), same style as the Duet panel
 ---------------------------------------------------------------------------
 local GOLD = { 1, 0.82, 0.2 }
 local panel
@@ -370,7 +370,7 @@ local function CreatePanel()
   panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   panel.title:SetPoint("TOPLEFT", 10, -8)
   panel.tabs = {}
-  local names = { { "Obozy", "camps" }, { "Farma", "farm" }, { "Trasa", "route" } }
+  local names = { { "Camps", "camps" }, { "Farm", "farm" }, { "Route", "route" } }
   for i, t in ipairs(names) do
     local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     b:SetSize(52, 16)
@@ -414,7 +414,7 @@ local function FillCamps()
     local resp = RespawnFor(e.c.npc)
     local name = (s and s.name) or ("#" .. e.c.npc)
     if e.left <= 0 then
-      SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd|r", e.d), "|cff40ff40wrocil|r", 1, 0.2, 0.9, 0.2)
+      SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd|r", e.d), "|cff40ff40ready|r", 1, 0.2, 0.9, 0.2)
     else
       local frac = 1 - e.left / resp
       local cr, cg, cb = GOLD[1], GOLD[2], GOLD[3]
@@ -422,7 +422,7 @@ local function FillCamps()
       SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd x%d|r", e.d, e.c.n), Clock(e.left), frac, cr, cg, cb)
     end
   end
-  panel.foot:SetText(n == 0 and "Zabij cos, a tu pojawi sie odliczanie respawnu" or "Zielony = zaraz wraca. Czas uczy sie z waszych zabic.")
+  panel.foot:SetText(n == 0 and "Kill something and its respawn countdown will show up here" or "Green = about to respawn. Timing is learned from your kills.")
   return n
 end
 
@@ -441,7 +441,7 @@ local function FillFarm()
     SetRow(panel.rows[n], (r.name or "?") .. string.format(" |cff888888x%d|r", r.kills),
       string.format("%d XP/min  %s", r.xpMin, Money(r.goldMin)), r.xpMin / maxXP)
   end
-  panel.foot:SetText(n == 0 and "Potrzeba min. 3 zabic danego moba" or "Pasek = XP/min wzgledem najlepszego. Zloto z lootu + ceny.")
+  panel.foot:SetText(n == 0 and "Needs at least 3 kills of a mob" or "Bar = XP/min relative to the best. Gold from loot + prices.")
   return n
 end
 
@@ -453,10 +453,10 @@ local function FillRoute()
   for _, p in ipairs(route) do
     if n >= #panel.rows then break end
     n = n + 1
-    local who = p.who == "oboje" and "|cff40ff40oboje|r" or (p.who == "partner" and ("|cffff7d0a" .. ns.PartnerName() .. "|r") or "ty")
+    local who = p.who == "both" and "|cff40ff40both|r" or (p.who == "partner" and ("|cffff7d0a" .. ns.PartnerName() .. "|r") or "you")
     SetRow(panel.rows[n], n .. ". " .. QuestTitle(p.id), string.format("%dyd %s", p.dist or 0, who), n == 1 and 1 or 0, 0.3, 0.7, 1)
   end
-  panel.foot:SetText(n == 0 and "Brak celow questow na tej mapie" or "Kolejnosc: zawsze najblizszy nastepny cel")
+  panel.foot:SetText(n == 0 and "No quest objectives on this map" or "Order: always the nearest next objective")
   return n
 end
 
@@ -464,7 +464,7 @@ function Fm.Refresh()
   if not panel or not panel:IsShown() then return end
   for _, r in ipairs(panel.rows) do r:Hide() end
   local tab = ns.CDB().farmTab or "camps"
-  local titles = { camps = "Respawn obozow", farm = "Oplacalnosc mobow", route = "Trasa questow" }
+  local titles = { camps = "Camp respawns", farm = "Mob profitability", route = "Quest route" }
   panel.title:SetText("|cffffd100" .. titles[tab] .. "|r")
   local n
   if tab == "farm" then n = FillFarm() elseif tab == "route" then n = FillRoute() else n = FillCamps() end
@@ -472,7 +472,7 @@ function Fm.Refresh()
 end
 
 ---------------------------------------------------------------------------
--- Znaczniki obozow z odliczaniem na mapie swiata i minimapie
+-- Camp markers with a countdown on the world map and minimap
 ---------------------------------------------------------------------------
 local mapPins, miniPins = {}, {}
 local function Pin(pool, i, parent, size)
@@ -505,7 +505,7 @@ local function UpdateMapPins()
   if not db then return end
   local cdb = ns.CDB()
   local on = cdb.campPins ~= false
-  -- mapa swiata
+  -- world map
   local used = 0
   if on and WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame.GetCanvas then
     local mapID = WorldMapFrame:GetMapID()
@@ -525,7 +525,7 @@ local function UpdateMapPins()
     end
   end
   for i = used + 1, #mapPins do mapPins[i]:Hide() end
-  -- minimapa
+  -- minimap
   used = 0
   local map, px, py = MyPos()
   if on and Minimap and map then
@@ -544,7 +544,7 @@ local function UpdateMapPins()
           local mx, my = dx, -dy
           if rotate then
             local cs, sn = math.cos(facing), math.sin(facing)
-            mx, my = dx * cs + (-dy) * sn, -dx * sn + (-dy) * cs -- obrot o -facing: kierunek patrzenia do gory
+            mx, my = dx * cs + (-dy) * sn, -dx * sn + (-dy) * cs -- rotate by -facing: facing direction points up
           end
           f:ClearAllPoints()
           f:SetPoint("CENTER", Minimap, "CENTER", mx / radius * half, my / radius * half)
@@ -558,7 +558,7 @@ local function UpdateMapPins()
 end
 
 ---------------------------------------------------------------------------
--- Strzalka do nastepnego celu trasy (zolta, pod strzalka partnera)
+-- Arrow to the next route objective (yellow, under the partner arrow)
 ---------------------------------------------------------------------------
 local routeArrow
 local function UpdateRouteArrow()
@@ -590,7 +590,7 @@ local function CreateRouteArrow()
 end
 
 ---------------------------------------------------------------------------
--- Zdarzenia
+-- Events
 ---------------------------------------------------------------------------
 local wasDead
 local ev = CreateFrame("Frame")
@@ -619,7 +619,7 @@ ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
   acc, slow = acc + dt, slow + dt
   if acc < 0.2 then return end
   acc = 0
-  -- smierc celu (bez combat logu)
+  -- target death (no combat log)
   if ns.Flag(UnitExists, "target") then
     local dead = ns.Flag(UnitIsDead, "target")
     if dead and not wasDead and not ns.Flag(UnitIsPlayer, "target") and ns.Flag(UnitCanAttack, "player", "target") then
@@ -639,7 +639,7 @@ table.insert(ns.onLoad, function()
   OnXP()
   CreatePanel()
   CreateRouteArrow()
-  -- dopisz oplacalnosc i respawn do tooltipa moba (Loot.lua)
+  -- add profitability and respawn to the mob tooltip (Loot.lua)
   if ns.Loot and ns.Loot.MobLines then
     local base = ns.Loot.MobLines
     ns.Loot.MobLines = function(unit)
@@ -652,24 +652,26 @@ table.insert(ns.onLoad, function()
   end
 end)
 
-ns.slash.farma = function(rest)
+ns.slash.farm = function(rest)
   local cdb = ns.CDB()
   rest = rest:lower()
-  if rest == "obozy" or rest == "respawn" then cdb.farmTab = "camps" cdb.farmShown = true
-  elseif rest == "zysk" or rest == "oplacalnosc" then cdb.farmTab = "farm" cdb.farmShown = true
-  elseif rest == "trasa" then cdb.farmTab = "route" cdb.farmShown = true
-  elseif rest == "piny" then cdb.campPins = cdb.campPins == false Print("Znaczniki obozow na mapie: " .. (cdb.campPins ~= false and "wlaczone" or "wylaczone")) return
-  elseif rest == "reset" then local db = FarmDB() db.farm, db.camps = {}, {} Print("Dane farmy wyczyszczone") return
+  if rest == "camps" or rest == "respawn" or rest == "obozy" then cdb.farmTab = "camps" cdb.farmShown = true
+  elseif rest == "profit" or rest == "zysk" or rest == "oplacalnosc" then cdb.farmTab = "farm" cdb.farmShown = true
+  elseif rest == "route" or rest == "trasa" then cdb.farmTab = "route" cdb.farmShown = true
+  elseif rest == "pins" or rest == "piny" then cdb.campPins = cdb.campPins == false Print("Camp markers on the map: " .. (cdb.campPins ~= false and "on" or "off")) return
+  elseif rest == "reset" then local db = FarmDB() db.farm, db.camps = {}, {} Print("Farm data cleared") return
   else cdb.farmShown = not cdb.farmShown end
   panel:SetShown(cdb.farmShown)
   Fm.Refresh()
 end
-ns.slash.trasa = function(rest)
+ns.slash.farma = ns.slash.farm
+ns.slash.route = function(rest)
   local cdb = ns.CDB()
   if rest == "off" then cdb.routeArrow = false else cdb.routeArrow = true cdb.farmTab = "route" cdb.farmShown = true panel:Show() end
-  Print("Strzalka do nastepnego celu questa: " .. (cdb.routeArrow and "wlaczona" or "wylaczona"))
+  Print("Arrow to the next quest objective: " .. (cdb.routeArrow and "on" or "off"))
   Fm.SendPOIs()
   Fm.Refresh()
 end
-table.insert(ns.help, "/duet farma [obozy/zysk/trasa/piny/reset] - respawn obozow, oplacalnosc mobow, trasa questow")
-table.insert(ns.help, "/duet trasa [off] - strzalka do najblizszego celu questa (twoich i partnera)")
+ns.slash.trasa = ns.slash.route
+table.insert(ns.help, "/duet farm [camps/profit/route/pins/reset] - camp respawns, mob profitability, quest route")
+table.insert(ns.help, "/duet route [off] - arrow to the nearest quest objective (yours and your partner's)")

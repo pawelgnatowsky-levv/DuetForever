@@ -1,5 +1,5 @@
--- Duet Forever: wspolny loot, profesje, werdykt sprzedaz/AH/disenchant, dropy na mobach
--- Wszystko dziala w tooltipach (przedmiot i mob) + komenda /duet dlajulci (lista z toreb).
+-- Duet Forever: shared loot, professions, sell/AH/disenchant verdict, mob drops
+-- Everything works in tooltips (item and mob) + the /duet forpartner command (list from bags).
 local _, ns = ...
 if not ns or not ns.handlers then return end
 
@@ -9,20 +9,20 @@ local Print, IsSecret = ns.Print, ns.IsSecret
 local myClass, myName = ns.myClass, ns.myName
 
 ---------------------------------------------------------------------------
--- Dane
+-- Data
 ---------------------------------------------------------------------------
-local CLOTH = { -- itemID = { nazwa robocza, poziom mobow od, do }
+local CLOTH = { -- itemID = { working name, mob level from, to }
   [2589] = { "Linen", 5, 20 }, [2592] = { "Wool", 15, 30 }, [4306] = { "Silk", 25, 40 },
   [4338] = { "Mageweave", 35, 55 }, [14047] = { "Runecloth", 48, 63 }, [14256] = { "Felcloth", 50, 63 },
 }
 local ENCHANT_MATS = {
-  10940, 11083, 11137, 11176, 16204,                    -- pyly (dust)
-  10938, 10939, 10998, 11082, 11134, 11135, 11174, 11175, 16202, 16203, -- esencje
-  10978, 11084, 11138, 11139, 11177, 11178, 14343, 14344, 20725,        -- odlamki (shards)
+  10940, 11083, 11137, 11176, 16204,                    -- dusts
+  10938, 10939, 10998, 11082, 11134, 11135, 11174, 11175, 16202, 16203, -- essences
+  10978, 11084, 11138, 11139, 11177, 11178, 14343, 14344, 20725,        -- shards
 }
 local IS_ENCHANT = {} for _, id in ipairs(ENCHANT_MATS) do IS_ENCHANT[id] = true end
 
--- disenchant: zielone (uncommon) wg poziomu przedmiotu: { pyl, ilosc, esencja, odlamek }
+-- disenchant: green (uncommon) by item level: { max ilvl, dust, qty, essence, shard }
 local DE_TABLE = {
   { 15, 10940, 1.5, 10938, 10978 }, { 20, 10940, 2.5, 10939, 10978 }, { 25, 10940, 5, 10998, 10978 },
   { 30, 11083, 1.5, 11082, 11084 }, { 35, 11083, 3.5, 11134, 11138 }, { 40, 11137, 1.5, 11135, 11139 },
@@ -30,7 +30,7 @@ local DE_TABLE = {
   { 65, 16204, 2.5, 16203, 14344 },
 }
 
--- wagi statystyk: Levv (ret paladyn) i Julcia (feral druid)
+-- stat weights: ret paladin and feral druid
 local WEIGHTS = {
   PALADIN = { ITEM_MOD_STRENGTH_SHORT = 1, ITEM_MOD_AGILITY_SHORT = 0.5, ITEM_MOD_STAMINA_SHORT = 0.35,
               ITEM_MOD_INTELLECT_SHORT = 0.25, ITEM_MOD_SPIRIT_SHORT = 0.05, ITEM_MOD_ATTACK_POWER_SHORT = 0.5,
@@ -55,7 +55,7 @@ local SLOTS = {
 local HUMANOID = { Humanoid = true, Humanoide = true, ["Humanoïde"] = true }
 
 ---------------------------------------------------------------------------
--- Pomocnicze
+-- Helpers
 ---------------------------------------------------------------------------
 local function ItemInfo(link)
   local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -88,11 +88,11 @@ end
 
 local function CanUse(class, info)
   if not info then return false end
-  if info.classID == 4 then -- pancerz
+  if info.classID == 4 then -- armor
     local sub = info.subclassID or 0
-    if sub == 6 then return class == "PALADIN" end           -- tarcza
+    if sub == 6 then return class == "PALADIN" end           -- shield
     if sub >= 1 and sub <= 4 then return sub <= (ARMOR_MAX[class] or 1) end
-    return true                                              -- pierscienie, naszyjniki, trinkety, relikwie
+    return true                                              -- rings, necklaces, trinkets, relics
   elseif info.classID == 2 then
     return WEAPONS[class] and WEAPONS[class][info.subclassID] or false
   end
@@ -106,7 +106,7 @@ local function Money(c)
   return (g > 0 and (g .. "g ") or "") .. ((g > 0 or s > 0) and (s .. "s ") or "") .. cp .. "c"
 end
 
--- ceny z Auctionatora (jesli jest)
+-- prices from Auctionator (if present)
 local function AHPrice(linkOrID)
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if not api then return nil end
@@ -117,7 +117,7 @@ local function AHPrice(linkOrID)
 end
 
 ---------------------------------------------------------------------------
--- Profesje (wlasne wykrywane, partnera z wiadomosci "PR")
+-- Professions (own detected, partner's from the "PR" message)
 ---------------------------------------------------------------------------
 local PROF_SPELLS = { ench = 7411, tail = 3908, herb = 2366, mine = 2575, skin = 8613 }
 local PROF_LABEL = { ench = "Enchanting", tail = "Tailoring", herb = "Herbalism", mine = "Mining", skin = "Skinning" }
@@ -164,21 +164,21 @@ local function PartnerHas(key)
   return db and db.partnerProfs and db.partnerProfs[key] or false
 end
 
--- kto z duetu potrzebuje danego materialu
+-- which duet member needs a given material
 local function MatFor(id)
   local key = CLOTH[id] and "tail" or (IS_ENCHANT[id] and "ench") or nil
   local db = ns.DB()
   if not key and db and db.wanted and db.wanted[id] then key = "list" end
   if not key then return nil end
-  if key == "list" then return "lista materialow" end
+  if key == "list" then return "material list" end
   local pn = ns.PartnerName()
   if PartnerHas(key) then return pn .. " (" .. PROF_LABEL[key] .. ")" end
-  if L.myProfs[key] then return "Ty (" .. PROF_LABEL[key] .. ")" end
+  if L.myProfs[key] then return "You (" .. PROF_LABEL[key] .. ")" end
   return nil
 end
 
 ---------------------------------------------------------------------------
--- Ekwipunek partnera (EQ): do liczenia, czy przedmiot to dla niego upgrade
+-- Partner gear (EQ): used to work out whether an item is an upgrade for them
 ---------------------------------------------------------------------------
 L.partnerGear = {}
 function L.SendGear()
@@ -207,7 +207,7 @@ local function PartnerClass()
   return (u and select(2, UnitClass(u))) or ns.P.class
 end
 
--- przyrost punktow wzgledem najslabszego zalozonego przedmiotu w tym slocie
+-- score gain over the weakest equipped item in that slot
 local function Delta(class, link, info, equippedFn)
   if not CanUse(class, info) then return nil end
   if info.req and info.req > 0 then
@@ -229,7 +229,7 @@ local function MyEquipped(slot) return GetInventoryItemLink and GetInventoryItem
 local function PartnerEquipped(slot) local id = L.partnerGear[slot] return id and ("item:" .. id) or nil end
 
 ---------------------------------------------------------------------------
--- Disenchant: szacowana wartosc materialow
+-- Disenchant: estimated value of materials
 ---------------------------------------------------------------------------
 local function DEValue(info)
   if not info or (info.classID ~= 2 and info.classID ~= 4) or not info.quality or info.quality < 2 or info.quality > 4 then return nil end
@@ -244,7 +244,7 @@ local function DEValue(info)
 end
 
 ---------------------------------------------------------------------------
--- Werdykt dla przedmiotu
+-- Verdict for an item
 ---------------------------------------------------------------------------
 function L.Verdict(link)
   local info = ItemInfo(link)
@@ -254,37 +254,37 @@ function L.Verdict(link)
   local pName = ns.PartnerName()
   local pClass = PartnerClass()
 
-  -- 1) upgrade / kto roluje
+  -- 1) upgrade / who rolls
   local dMe = Delta(myClass, link, info, MyEquipped)
   local dP = pClass and next(L.partnerGear) and Delta(pClass, link, info, PartnerEquipped) or nil
   local upMe, upP = dMe and dMe >= 4, dP and dP >= 4
   if upMe and upP then
-    local who = dMe >= dP and "Ty" or pName
-    lines[#lines + 1] = string.format("|cff00ff00Upgrade dla obojga (Ty +%d, %s +%d). Roluje: %s|r", dMe, pName, dP, who)
+    local who = dMe >= dP and "You" or pName
+    lines[#lines + 1] = string.format("|cff00ff00Upgrade for both (You +%d, %s +%d). Rolls: %s|r", dMe, pName, dP, who)
   elseif upMe then
-    lines[#lines + 1] = string.format("|cff00ff00Upgrade dla Ciebie (+%d)|r", dMe)
+    lines[#lines + 1] = string.format("|cff00ff00Upgrade for you (+%d)|r", dMe)
   elseif upP then
-    lines[#lines + 1] = string.format("|cff00ff00Upgrade dla: %s (+%d). Oddaj albo przepusc roll|r", pName, dP)
+    lines[#lines + 1] = string.format("|cff00ff00Upgrade for: %s (+%d). Pass the item or skip the roll|r", pName, dP)
   end
 
-  -- 2) materialy do profesji
+  -- 2) profession materials
   local mat = id and MatFor(id)
-  if mat then lines[#lines + 1] = "|cff66ccffPotrzebne: " .. mat .. "|r" end
+  if mat then lines[#lines + 1] = "|cff66ccffNeeded: " .. mat .. "|r" end
 
-  -- 3) co zrobic: vendor / AH / disenchant
+  -- 3) what to do: vendor / AH / disenchant
   if not upMe and not upP and not mat then
     local vendor = info.sell or 0
     local ah = AHPrice(link)
     local deVal, deMats = DEValue(info)
-    local enchanter = PartnerHas("ench") and pName or (L.myProfs.ench and "Ty") or nil
-    local best, label = vendor, "Sprzedaj u vendora"
+    local enchanter = PartnerHas("ench") and pName or (L.myProfs.ench and "You") or nil
+    local best, label = vendor, "Sell to vendor"
     if info.quality == 0 then
-      label = "Sprzedaj u vendora (szary)"
+      label = "Sell to vendor (grey)"
     else
-      if ah and ah > best * 1.3 and info.bind ~= 1 then best, label = ah, "Wystaw na AH" end
+      if ah and ah > best * 1.3 and info.bind ~= 1 then best, label = ah, "List on AH" end
       if enchanter and deMats then
-        if deVal and deVal > best then best, label = deVal, "Disenchant: daj " .. enchanter
-        elseif not deVal and not ah and info.quality >= 2 then label = "Disenchant: daj " .. enchanter .. " (brak cen AH)" best = nil end
+        if deVal and deVal > best then best, label = deVal, "Disenchant: give to " .. enchanter
+        elseif not deVal and not ah and info.quality >= 2 then label = "Disenchant: give to " .. enchanter .. " (no AH prices)" best = nil end
       end
     end
     local price = best and best > 0 and (" (" .. Money(best) .. ")") or ""
@@ -294,7 +294,7 @@ function L.Verdict(link)
 end
 
 ---------------------------------------------------------------------------
--- Dropy z mobow: uczymy sie z lootu (npcID -> przedmioty)
+-- Mob drops: learned from loot (npcID -> items)
 ---------------------------------------------------------------------------
 local function NpcID(guid)
   if not guid or IsSecret(guid) then return nil end
@@ -325,7 +325,7 @@ function L.OnLootOpened()
   end
 end
 
--- linie do tooltipa moba
+-- lines for the mob tooltip
 function L.MobLines(unit)
   if not unit or not ns.Flag(UnitExists, unit) or ns.Flag(UnitIsPlayer, unit) then return nil end
   local okG, guid = pcall(UnitGUID, unit)
@@ -334,12 +334,12 @@ function L.MobLines(unit)
   local lines = {}
   local lvl = UnitLevel(unit)
   local okT, ctype = pcall(UnitCreatureType, unit)
-  local tailor = PartnerHas("tail") and ns.PartnerName() or (L.myProfs.tail and "Ty") or nil
+  local tailor = PartnerHas("tail") and ns.PartnerName() or (L.myProfs.tail and "You") or nil
   if tailor and okT and ctype and not IsSecret(ctype) and HUMANOID[ctype] and lvl and not IsSecret(lvl) and lvl > 0 then
     local names = {}
     for _, c in pairs(CLOTH) do if lvl >= c[2] and lvl <= c[3] and c[1] ~= "Felcloth" then names[#names + 1] = c[1] end end
     table.sort(names)
-    if #names > 0 then lines[#lines + 1] = "|cff66ccffMoze dropic: " .. table.concat(names, ", ") .. " (dla: " .. tailor .. ")|r" end
+    if #names > 0 then lines[#lines + 1] = "|cff66ccffMay drop: " .. table.concat(names, ", ") .. " (for: " .. tailor .. ")|r" end
   end
   local db = ns.DB()
   local d = npc and db and db.drops and db.drops[npc]
@@ -357,13 +357,13 @@ function L.MobLines(unit)
       local nm = info and info.name or ("#" .. it.id)
       shown[#shown + 1] = (it.need and "|cff66ccff" or "") .. nm .. string.format(" %d%%", math.floor(it.cnt / d.kills * 100 + 0.5)) .. (it.need and "|r" or "")
     end
-    if #shown > 0 then lines[#lines + 1] = "Widziane dropy (" .. d.kills .. " zabitych): " .. table.concat(shown, ", ") end
+    if #shown > 0 then lines[#lines + 1] = "Seen drops (" .. d.kills .. " kills): " .. table.concat(shown, ", ") end
   end
   return #lines > 0 and lines or nil
 end
 
 ---------------------------------------------------------------------------
--- Tooltipy
+-- Tooltips
 ---------------------------------------------------------------------------
 local function AddLines(tt, lines)
   if not lines or #lines == 0 then return end
@@ -405,13 +405,13 @@ local function HookTooltips()
 end
 
 ---------------------------------------------------------------------------
--- Torby: co dac partnerowi
+-- Bags: what to give the partner
 ---------------------------------------------------------------------------
 function L.BagReport()
   local C = C_Container or {}
   local numSlots = C.GetContainerNumSlots or GetContainerNumSlots
   local itemLink = C.GetContainerItemLink or GetContainerItemLink
-  if not numSlots or not itemLink then Print("Nie moge odczytac toreb.") return end
+  if not numSlots or not itemLink then Print("Cannot read bags.") return end
   local mats, de, up = {}, {}, {}
   local pName = ns.PartnerName()
   for bag = 0, 4 do
@@ -422,18 +422,18 @@ function L.BagReport()
         local lines = L.Verdict(link) or {}
         local text = table.concat(lines, " ")
         if id and MatFor(id) and MatFor(id):find(pName, 1, true) then mats[#mats + 1] = link
-        elseif text:find("Disenchant: daj " .. pName, 1, true) then de[#de + 1] = link
-        elseif text:find("Upgrade dla: " .. pName, 1, true) then up[#up + 1] = link end
+        elseif text:find("Disenchant: give to " .. pName, 1, true) then de[#de + 1] = link
+        elseif text:find("Upgrade for: " .. pName, 1, true) then up[#up + 1] = link end
       end
     end
   end
-  Print("|cff66ccffMaterialy dla " .. pName .. "|r (" .. #mats .. "): " .. (#mats > 0 and table.concat(mats, " ") or "-"))
-  Print("|cffffd100Do disenchantu|r (" .. #de .. "): " .. (#de > 0 and table.concat(de, " ") or "-"))
-  Print("|cff00ff00Upgrade dla " .. pName .. "|r (" .. #up .. "): " .. (#up > 0 and table.concat(up, " ") or "-"))
+  Print("|cff66ccffMaterials for " .. pName .. "|r (" .. #mats .. "): " .. (#mats > 0 and table.concat(mats, " ") or "-"))
+  Print("|cffffd100To disenchant|r (" .. #de .. "): " .. (#de > 0 and table.concat(de, " ") or "-"))
+  Print("|cff00ff00Upgrade for " .. pName .. "|r (" .. #up .. "): " .. (#up > 0 and table.concat(up, " ") or "-"))
 end
 
 ---------------------------------------------------------------------------
--- Zdarzenia i komendy
+-- Events and commands
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 local gearPending
@@ -460,21 +460,22 @@ table.insert(ns.onLoad, function()
   HookTooltips()
 end)
 
-ns.slash.dlajulci = function() L.BagReport() end
-ns.slash.dlapartnera = ns.slash.dlajulci
-ns.slash.material = function(rest)
+ns.slash.forpartner = function() L.BagReport() end
+ns.slash.dlajulci = ns.slash.forpartner
+ns.slash.dlapartnera = ns.slash.forpartner
+ns.slash.mat = function(rest)
   local db = ns.DB()
   local id = ItemID(rest) or tonumber(rest:match("(%d+)") or "")
   if not id then
     local names = {}
     for wid in pairs(db.wanted) do local info = ItemInfo("item:" .. wid) names[#names + 1] = info and info.name or ("#" .. wid) end
-    Print("Lista materialow: " .. (#names > 0 and table.concat(names, ", ") or "pusta") .. ". Dodaj: /duet material [link przedmiotu]")
+    Print("Material list: " .. (#names > 0 and table.concat(names, ", ") or "empty") .. ". Add: /duet mat [item link]")
     return
   end
-  if db.wanted[id] then db.wanted[id] = nil Print("Usunieto z listy materialow.")
-  else db.wanted[id] = true Print("Dodano do listy materialow.") end
+  if db.wanted[id] then db.wanted[id] = nil Print("Removed from the material list.")
+  else db.wanted[id] = true Print("Added to the material list.") end
 end
-ns.slash.profesje = function(rest)
+ns.slash.profs = function(rest)
   local db = ns.DB()
   local t = {}
   for key in rest:lower():gmatch("[a-z]+") do
@@ -486,13 +487,15 @@ ns.slash.profesje = function(rest)
   local mine, theirs = {}, {}
   for k in pairs(L.DetectProfs()) do mine[#mine + 1] = PROF_LABEL[k] end
   for k in pairs(next(L.partnerProfs) and L.partnerProfs or db.partnerProfs) do theirs[#theirs + 1] = PROF_LABEL[k] end
-  Print("Twoje profesje: " .. (#mine > 0 and table.concat(mine, ", ") or "-"))
-  Print(ns.PartnerName() .. ": " .. (#theirs > 0 and table.concat(theirs, ", ") or "nieznane (wykryje sie, gdy oboje macie addon w party)"))
+  Print("Your professions: " .. (#mine > 0 and table.concat(mine, ", ") or "-"))
+  Print(ns.PartnerName() .. ": " .. (#theirs > 0 and table.concat(theirs, ", ") or "unknown (detected once you both have the addon in a party)"))
 end
 ns.slash.loot = function(rest)
   local db = ns.DB()
   if rest == "on" then db.lootTips = true elseif rest == "off" then db.lootTips = false else db.lootTips = db.lootTips == false end
-  Print("Podpowiedzi w tooltipach (loot, materialy, dropy): " .. (db.lootTips ~= false and "wlaczone" or "wylaczone"))
+  Print("Tooltip hints (loot, materials, drops): " .. (db.lootTips ~= false and "on" or "off"))
 end
-table.insert(ns.help, "/duet dlajulci - co z toreb dac partnerowi (materialy, disenchant, upgrade)")
-table.insert(ns.help, "/duet material [link], /duet profesje [enchanting tailoring], /duet loot [on/off]")
+ns.slash.material = ns.slash.mat
+ns.slash.profesje = ns.slash.profs
+table.insert(ns.help, "/duet forpartner - what from your bags to give the partner (materials, disenchant, upgrades)")
+table.insert(ns.help, "/duet mat [link], /duet profs [enchanting tailoring], /duet loot [on/off]")

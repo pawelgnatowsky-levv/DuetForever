@@ -141,10 +141,10 @@ A.partner, B.partner = B, A
 A.fire("GROUP_ROSTER_UPDATE"); B.fire("GROUP_ROSTER_UPDATE")
 tick(20, { A, B })
 check(A.env.DuetForeverDB.partner == nil, "auto partner not saved to SavedVariables")
-check(has(A, "Partner w tej sesji: Julcia"), "A detected Julcia for session")
+check(has(A, "Session partner: Julcia"), "A detected Julcia for session")
 
-A.slash("cel Zrobić Deadmines żółć")
-A.slash("cel Drugi cel")
+A.slash("goal Zrobić Deadmines żółć")
+A.slash("goal Second goal")
 tick(10, { A, B })
 local cnt = 0 for _, g in pairs(B.env.DuetForeverDB.goals) do if not g.deleted then cnt = cnt + 1 end end
 check(cnt == 2, "B received 2 goals (" .. cnt .. ")")
@@ -152,7 +152,7 @@ check(cnt == 2, "B received 2 goals (" .. cnt .. ")")
 -- partner offline: B leaves, A deletes goal 1 and marks goal 2 done
 A.partner, B.partner = nil, nil
 A.fire("GROUP_ROSTER_UPDATE"); B.fire("GROUP_ROSTER_UPDATE")
-A.slash("usun 1")
+A.slash("delete 1")
 A.slash("ok 1")
 tick(5, { A, B })
 -- regroup: B still has old goal + undone state, syncs
@@ -171,9 +171,9 @@ check(done == true, "B merged done=true")
 -- quest diff
 A.chat = {}
 local sentBefore = B.sent
-A.slash("questy")
+A.slash("quests")
 tick(30, { A, B })
-check(has(A, "Wspolne questy: 11"), "quest diff shows 11 common")
+check(has(A, "Common quests: 11"), "quest diff shows 11 common")
 check(B.sent - sentBefore <= 8, "quest reply packed (" .. (B.sent - sentBefore) .. " msgs)")
 
 -- throttle: count sends per 10s window never above ~10
@@ -215,10 +215,10 @@ B.fire("UPDATE_SHAPESHIFT_FORM")
 check(CMB.shown, "bar shown in cat form")
 tick(1, { A, B })
 check(CMB.text and CMB.text.text and CMB.text.text:find("Mana"), "bar text: " .. tostring(CMB.text and CMB.text.text))
-B.slash("kotmana off")
-check(not CMB.shown, "kotmana off hides")
-B.slash("kotmana on")
-check(CMB.shown, "kotmana on shows")
+B.slash("catmana off")
+check(not CMB.shown, "catmana off hides")
+B.slash("catmana on")
+check(CMB.shown, "catmana on shows")
 B.env.UnitPowerType = function() return 0 end
 B.fire("UNIT_DISPLAYPOWER", "player")
 check(not CMB.shown, "back to caster hides")

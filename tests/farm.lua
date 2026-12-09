@@ -1,4 +1,4 @@
--- lua5.1 farm.lua <katalog DuetForever>  (wymaga /tmp/df_test/sim.lua = kopia sim.lua)
+-- lua5.1 farm.lua <DuetForever dir>  (needs /tmp/df_test/sim.lua = copy of sim.lua)
 local DIR = arg[1]
 local f = io.open("/tmp/df_test/sim.lua"):read("*a")
 local harness = f:match("^(.-)%-%- quests: many"):gsub("local SRC = arg%[1%]", "local SRC = SRC")
@@ -30,7 +30,7 @@ tick(10, { A, B })
 local Fm = A.ns.Farm
 local function farmEv(c, ...) for _, fr in ipairs(c.frames) do if fr.events.LOOT_CLOSED and fr.scripts.OnEvent then fr.scripts.OnEvent(fr, ...) end end end
 
--- zabicie przez loot: Levv zabija moba 2000, dostaje 200 XP i 50 miedziakow
+-- kill via loot: Levv kills mob 2000, gets 200 XP and 50 copper
 local xp, money = 1000, 0
 A.env.UnitXP = function() return xp end
 A.env.UnitXPMax = function() return 50000 end
@@ -50,9 +50,9 @@ check(r and r.kills == 3, "3 kills counted: " .. tostring(r and r.kills))
 check(r and r.xpMin > 300 and r.xpMin < 500, "XP/min ~400 (600 XP in 90 s): " .. tostring(r and r.xpMin))
 local db = A.env.DuetForeverDB
 check(#db.camps == 1 and db.camps[1].n == 3, "one camp with 3 kills")
--- Julcia widzi oboz Levva
+-- the partner sees Levv's camp
 check(B.env.DuetForeverDB.camps and #B.env.DuetForeverDB.camps == 1, "partner got the camp")
--- respawn: zywy mob 2000 pojawia sie 240 s pozniej w obozie
+-- respawn: live mob 2000 appears 240 s later in the camp
 T = T + 240
 A.env.UnitExists = function(u) return u == "nameplate1" or u == "player" or u == "party1" end
 A.env.UnitGUID = function(u) if u == "nameplate1" then return "Creature-0-1-2-3-2000-00099" end end
@@ -61,15 +61,15 @@ farmEv(A, "NAME_PLATE_UNIT_ADDED", "nameplate1")
 tick(2, { A, B })
 check(db.farm[2000].samples[1] == 240, "respawn learned 240 s")
 check(B.env.DuetForeverDB.farm and B.env.DuetForeverDB.farm[2000] and B.env.DuetForeverDB.farm[2000].samples[1] == 240, "partner learned respawn")
--- trasa: cele obojga, najblizszy pierwszy, wspolny oznaczony
+-- route: both players' objectives, nearest first, shared one marked
 A.ns.Farm.SendPOIs() B.ns.Farm.SendPOIs()
 tick(3, { A, B })
 local route = Fm.Route()
 check(#route == 3, "route has 3 points (shared deduped): " .. #route)
-check(route[1].id == 1 and route[1].who == "oboje", "nearest first, shared by both")
-check(route[2].id == 3 and route[3].id == 2, "then Julcia's Q3, then far Q2")
+check(route[1].id == 1 and route[1].who == "both", "nearest first, shared by both")
+check(route[2].id == 3 and route[3].id == 2, "then partner's Q3, then far Q2")
 -- panel
-A.slash("farma zysk")
+A.slash("farm profit")
 local found
 for _, fr in ipairs(A.frames) do if type(fr.text) == "string" and fr.text:find("XP/min", 1, true) then found = fr.text end end
 check(found ~= nil, "farm panel row: " .. tostring(found))

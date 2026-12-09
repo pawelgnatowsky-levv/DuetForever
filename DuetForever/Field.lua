@@ -1,4 +1,4 @@
--- Duet Forever: tankowanie, rare/elity, wspolne cooldowny, zloto duetu, pinezki ziol i rud
+-- Duet Forever: tanking, rare/elites, shared cooldowns, duet gold, herb and ore pins
 local _, ns = ...
 if not ns or not ns.handlers then return end
 
@@ -17,7 +17,7 @@ local function MyPos()
 end
 
 ---------------------------------------------------------------------------
--- Pinezki na mapie swiata (rare, ziola) + TomTom, jesli jest
+-- World map pins (rares, herbs) + TomTom if present
 ---------------------------------------------------------------------------
 local pins, pinPool = {}, {}
 local function AddPin(map, x, y, label, r, g, b, ttl)
@@ -78,9 +78,9 @@ local function UpdatePins()
 end
 
 ---------------------------------------------------------------------------
--- 1) Tankowanie: kto ma aggro + Righteous Fury
--- Kazde z was wykrywa aggro na SOBIE (UnitThreatSituation gracza) i wysyla AG.
--- Levv dostaje alarm "mob bije Julcie", Julcia "mob bije Levva" (zwykle nic waznego).
+-- 1) Tanking: who has aggro + Righteous Fury
+-- Each of you detects aggro on YOURSELF (player's UnitThreatSituation) and sends AG.
+-- The tank gets an alert "mob hits <partner>"; the other side usually ignores it.
 ---------------------------------------------------------------------------
 local RIGHTEOUS_FURY = 25780
 local lastAggroSent, lastAggroShown = 0, 0
@@ -97,10 +97,10 @@ end
 ns.handlers.AG = function(a, name)
   local db = ns.DB()
   if not db or db.tankAlert == false then return end
-  if myClass ~= "PALADIN" and not db.tankAlertAll then return end -- alarm glownie dla tanka
+  if myClass ~= "PALADIN" and not db.tankAlertAll then return end -- alert mainly for the tank
   if Now() - lastAggroShown < 3 then return end
   lastAggroShown = Now()
-  ns.BigText("|cffff5050Mob bije: " .. name .. "!|r")
+  ns.BigText("|cffff5050Mob hits: " .. name .. "!|r")
   ns.Sound(SOUNDKIT and SOUNDKIT.RAID_WARNING)
 end
 
@@ -118,14 +118,14 @@ function Fd.FuryReminder()
     if IsSecret(aura.name) then return nil end
     if aura.name == rf or aura.spellId == RIGHTEOUS_FURY then return nil end
   end
-  return "Wlacz Righteous Fury (tankujesz)"
+  return "Turn on Righteous Fury (you are tanking)"
 end
 
 ---------------------------------------------------------------------------
--- 2) Rare / elita: alarm u obojga z pozycja
+-- 2) Rare / elite: alert for both with position
 ---------------------------------------------------------------------------
 local seenRare = {}
-local CLASS_LABEL = { rare = "RARE", rareelite = "RARE ELITA", worldboss = "BOSS", elite = "Elita" }
+local CLASS_LABEL = { rare = "RARE", rareelite = "RARE ELITE", worldboss = "BOSS", elite = "Elite" }
 local function CheckRare(unit)
   local db = ns.DB()
   if not db or db.rareAlert == false or not ns.Flag(UnitExists, unit) or ns.Flag(UnitIsPlayer, unit) then return end
@@ -157,29 +157,29 @@ ns.handlers.RA = function(a, from)
   if not CLASS_LABEL[cls] then return end
   local map, x, y = ns.NumIn(a[4], 1, 1e6), ns.NumIn(a[5], 0, 1), ns.NumIn(a[6], 0, 1)
   local label = CLASS_LABEL[cls] .. ": " .. name
-  ns.BigText("|cffffd100" .. from .. " widzi " .. label .. "|r")
+  ns.BigText("|cffffd100" .. from .. " sees " .. label .. "|r")
   ns.Sound(SOUNDKIT and SOUNDKIT.RAID_WARNING)
   if map and x and y and x > 0 then
     AddPin(map, x, y, label, 1, 0.82, 0, 600)
-    Print(string.format("%s widzi %s (%.1f, %.1f) - zaznaczone na mapie", from, label, x * 100, y * 100))
+    Print(string.format("%s sees %s (%.1f, %.1f) - marked on the map", from, label, x * 100, y * 100))
   end
 end
 
 ---------------------------------------------------------------------------
--- 3) Wspolne cooldowny: rzucenie waznego czaru -> CD^id^czas, partner widzi ikony
+-- 3) Shared cooldowns: casting an important spell -> CD^id^time, partner sees icons
 ---------------------------------------------------------------------------
 local CDS = {
   PALADIN = { { 633, 3600 }, { 642, 300 }, { 1022, 300 }, { 19752, 3600 }, { 853, 60 } },
   DRUID   = { { 29166, 360 }, { 20484, 1800 }, { 1850, 300 }, { 22812, 60 }, { 22842, 180 } },
 }
-local CD_BY_NAME = {} -- nazwa -> { bazoweID, czas }
+local CD_BY_NAME = {} -- name -> { baseID, duration }
 local function BuildCDNames()
   for _, list in pairs(CDS) do
     for _, e in ipairs(list) do local n = ns.SpellName(e[1]) if n then CD_BY_NAME[n] = e end end
   end
 end
 
-local partnerCDs = {} -- bazoweID -> koniec (GetTime)
+local partnerCDs = {} -- baseID -> end time (GetTime)
 local function OnMyCast(spellID)
   if not spellID or IsSecret(spellID) then return end
   local n = ns.SpellName(spellID)
@@ -254,14 +254,14 @@ local function UpdateCDFrame()
   end
   gold.me = GetMoney and GetMoney() or gold.me
   if gold.me and gold.partner then
-    cdFrame.gold:SetText("Zloto: Ty " .. Money(gold.me) .. "   " .. ns.PartnerName() .. " " .. Money(gold.partner))
+    cdFrame.gold:SetText("Gold: You " .. Money(gold.me) .. "   " .. ns.PartnerName() .. " " .. Money(gold.partner))
   else
     cdFrame.gold:SetText("")
   end
 end
 
 ---------------------------------------------------------------------------
--- 4) Zloto duetu
+-- 4) Duet gold
 ---------------------------------------------------------------------------
 local lastGoldSent = 0
 local function SendGold(force)
@@ -285,8 +285,8 @@ function Fd.SellReport()
       local link = itemLink(bag, slot)
       if link then
         local text = table.concat(ns.Loot.Verdict(link) or {}, " ")
-        if text:find("Wystaw na AH", 1, true) then ah[#ah + 1] = link end
-        if text:find("szary", 1, true) then
+        if text:find("List on AH", 1, true) then ah[#ah + 1] = link end
+        if text:find("grey", 1, true) then
           local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
           local sell = f and select(11, f(link)) or 0
           local info = C.GetContainerItemInfo and C.GetContainerItemInfo(bag, slot)
@@ -295,14 +295,14 @@ function Fd.SellReport()
       end
     end
   end
-  Print("|cffffd100Na AH|r (" .. #ah .. "): " .. (#ah > 0 and table.concat(ah, " ") or "-"))
-  Print("Szare do vendora: " .. Money(vendor))
+  Print("|cffffd100For AH|r (" .. #ah .. "): " .. (#ah > 0 and table.concat(ah, " ") or "-"))
+  Print("Grey items for vendor: " .. Money(vendor))
   SendGold(true)
-  if gold.partner then Print("Razem w duecie: " .. Money((gold.me or 0) + gold.partner)) end
+  if gold.partner then Print("Duet total: " .. Money((gold.me or 0) + gold.partner)) end
 end
 
 ---------------------------------------------------------------------------
--- 5) Ziola i rudy: najechanie myszka na wezel -> pinezka u partnera
+-- 5) Herbs and ore: hovering a node -> pin for the partner
 ---------------------------------------------------------------------------
 local HERB_ITEMS = { 2447, 765, 2449, 785, 2450, 2452, 3820, 2453, 3355, 3369, 3356, 3357, 3358, 3818, 3819, 3821,
                      4625, 8831, 8836, 8838, 8839, 8845, 8846, 13463, 13464, 13465, 13466, 13467, 13468 }
@@ -312,13 +312,13 @@ local function BuildNodeNames()
   for _, id in ipairs(HERB_ITEMS) do
     if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
     local n = f and f(id)
-    if n then NODE_NAMES[n] = "ziolo" end
+    if n then NODE_NAMES[n] = "herb" end
   end
 end
 local function NodeKind(text)
   if not text or IsSecret(text) then return nil end
   if NODE_NAMES[text] then return NODE_NAMES[text] end
-  if text:find(" Vein$") or text:find(" Deposit$") then return "ruda" end
+  if text:find(" Vein$") or text:find(" Deposit$") then return "ore" end
   return nil
 end
 
@@ -342,13 +342,13 @@ ns.handlers.HB = function(a, from)
   local map, x, y = ns.NumIn(a[4], 1, 1e6), ns.NumIn(a[5], 0, 1), ns.NumIn(a[6], 0, 1)
   if not map or not x or not y then return end
   local r, g, b = 0.2, 1, 0.2
-  if kind == "ruda" then r, g, b = 0.8, 0.6, 0.3 end
+  if kind == "ore" or kind == "ruda" then r, g, b = 0.8, 0.6, 0.3 end
   AddPin(map, x, y, name, r, g, b, 900)
-  Print(string.format("%s zaznaczyl(a): %s (%.1f, %.1f)", from, name, x * 100, y * 100))
+  Print(string.format("%s marked: %s (%.1f, %.1f)", from, name, x * 100, y * 100))
 end
 
 ---------------------------------------------------------------------------
--- Zdarzenia, odswiezanie, komendy
+-- Events, refresh, commands
 ---------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", ns.Safe(function(_, event, ...)
@@ -403,22 +403,25 @@ end)
 local function Toggle(key, rest, label, store)
   local t = store or ns.DB()
   if rest == "on" then t[key] = true elseif rest == "off" then t[key] = false else t[key] = t[key] == false end
-  Print(label .. ": " .. (t[key] ~= false and "wlaczone" or "wylaczone"))
+  Print(label .. ": " .. (t[key] ~= false and "on" or "off"))
 end
 ns.slash.tank = function(rest)
   local cdb = ns.CDB()
-  if rest == "alarm" then Toggle("tankAlert", "", "Alarm 'mob bije partnera'") return end
+  if rest == "alarm" then Toggle("tankAlert", "", "Alert 'mob hits partner'") return end
   if rest == "on" then cdb.tankMode = true elseif rest == "off" then cdb.tankMode = false else cdb.tankMode = not cdb.tankMode end
-  Print("Tryb tanka poza lochami (przypomnienie o Righteous Fury): " .. (cdb.tankMode and "wlaczony" or "wylaczony"))
+  Print("Tank mode outside dungeons (Righteous Fury reminder): " .. (cdb.tankMode and "on" or "off"))
 end
 ns.slash.rare = function(rest)
   local db = ns.DB()
-  if rest == "elity" then db.eliteAlert = not db.eliteAlert Print("Alarm o elitach: " .. (db.eliteAlert and "wlaczony" or "wylaczony")) return end
-  Toggle("rareAlert", rest, "Alarm o rare'ach")
+  if rest == "elites" or rest == "elity" then db.eliteAlert = not db.eliteAlert Print("Elite alert: " .. (db.eliteAlert and "on" or "off")) return end
+  Toggle("rareAlert", rest, "Rare alert")
 end
-ns.slash.cd = function(rest) Toggle("cdBar", rest, "Cooldowny partnera pod panelem") end
-ns.slash.zloto = function() Fd.SellReport() end
-ns.slash.sprzedaj = ns.slash.zloto
-ns.slash.ziola = function(rest) Toggle("nodePins", rest, "Wysylanie ziol i rud do partnera") end
-table.insert(ns.help, "/duet tank [on/off/alarm], /duet rare [on/off/elity], /duet cd [on/off] - tank, rare'y, cooldowny partnera")
-table.insert(ns.help, "/duet zloto - zloto duetu i co wystawic na AH, /duet ziola [on/off] - pinezki ziol i rud dla partnera")
+ns.slash.cd = function(rest) Toggle("cdBar", rest, "Partner cooldowns under the panel") end
+ns.slash.gold = function() Fd.SellReport() end
+ns.slash.sell = ns.slash.gold
+ns.slash.zloto = ns.slash.gold
+ns.slash.sprzedaj = ns.slash.gold
+ns.slash.nodes = function(rest) Toggle("nodePins", rest, "Sending herbs and ore to partner") end
+ns.slash.ziola = ns.slash.nodes
+table.insert(ns.help, "/duet tank [on/off/alarm], /duet rare [on/off/elites], /duet cd [on/off] - tank, rares, partner cooldowns")
+table.insert(ns.help, "/duet gold (or sell) - duet gold and what to list on AH, /duet nodes [on/off] - herb and ore pins for partner")

@@ -16,7 +16,7 @@ check(findText(B, "Mana 1234") == nil, "no own mana bar in caster form")
 form = 3; B.fire("UPDATE_SHAPESHIFT_FORM")
 tick(3, { A, B })
 check(findText(B, "Mana 1234 / 2000") ~= nil, "own mana bar visible in cat form")
-check(findText(A, "Mana w formie: 1234 / 2000") ~= nil, "partner sees cat-form mana")
+check(findText(A, "Mana in form: 1234 / 2000") ~= nil, "partner sees cat-form mana")
 -- solo druid in cat form
 B.partner, A.partner = nil, nil
 B.fire("GROUP_ROSTER_UPDATE")
@@ -32,7 +32,7 @@ B.env.InCombatLockdown = function() return true end
 local before = B.sent
 B.fire("PLAYER_LEVEL_UP")
 tick(20, { A, B })
-check(findText(A, "Mana w formie: 1234 / 2000") ~= nil, "partner keeps last mana when values are secret")
+check(findText(A, "Mana in form: 1234 / 2000") ~= nil, "partner keeps last mana when values are secret")
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ SRC = SRC }, { __index = _G })); chunk()

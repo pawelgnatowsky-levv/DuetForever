@@ -1,17 +1,17 @@
--- lua5.1 seal-sos-locator.lua <DuetForever.lua>  (wymaga /tmp/df_test/sim.lua = kopia sim.lua)
+-- lua5.1 seal-sos-locator.lua <DuetForever.lua>  (needs /tmp/df_test/sim.lua = copy of sim.lua)
 local SRC = arg[1]
 local f = io.open("/tmp/df_test/sim.lua"):read("*a")
 local harness = f:match("^(.-)%-%- quests: many")
 local chunk = assert(loadstring(harness .. [[
 local A = newClient("Levv", "PALADIN", {})
 local B = newClient("Julcia", "DRUID", {})
--- oboje na mapie 1429: A w (0.5,0.5), B w (0.5,0.4), czyli B 100 yd na polnoc
+-- both on map 1429: A at (0.5,0.5), B at (0.5,0.4), i.e. B is 100 yd to the north
 local function setMap(c, me)
   c.env.C_Map = {
     GetBestMapForUnit = function() return 1429 end,
     GetPlayerMapPosition = function(map, unit)
       if unit == "player" then return me end
-      return nil -- gra nie podaje pozycji partnera: test fallbacku przez PO
+      return nil -- the game gives no partner position: tests the PO fallback
     end,
     GetMapWorldSize = function() return 1000, 1000 end,
   }
@@ -51,7 +51,7 @@ check(B.env.DuetSealTimer == nil, "druid has no seal timer")
 A.slash("ping sos")
 tick(3, { A, B })
 local got = false
-for _, m in ipairs(B.chat) do if m:find("wola o pomoc", 1, true) then got = true end end
+for _, m in ipairs(B.chat) do if m:find("is calling for help", 1, true) then got = true end end
 check(got, "partner got SOS")
 if FAILED then os.exit(1) end
 ]]))

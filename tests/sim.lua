@@ -141,10 +141,10 @@ A.partner, B.partner = B, A
 A.fire("GROUP_ROSTER_UPDATE"); B.fire("GROUP_ROSTER_UPDATE")
 tick(20, { A, B })
 check(A.env.DuetForeverDB.partner == nil, "auto partner not saved to SavedVariables")
-check(has(A, "Partner w tej sesji: Julcia"), "A detected Julcia for session")
+check(has(A, "Session partner: Julcia"), "A detected Julcia for session")
 
-A.slash("cel Zrobić Deadmines żółć")
-A.slash("cel Drugi cel")
+A.slash("goal Zrobić Deadmines żółć")
+A.slash("cel Second goal")
 tick(10, { A, B })
 local cnt = 0 for _, g in pairs(B.env.DuetForeverDB.goals) do if not g.deleted then cnt = cnt + 1 end end
 check(cnt == 2, "B received 2 goals (" .. cnt .. ")")
@@ -152,7 +152,7 @@ check(cnt == 2, "B received 2 goals (" .. cnt .. ")")
 -- partner offline: B leaves, A deletes goal 1 and marks goal 2 done
 A.partner, B.partner = nil, nil
 A.fire("GROUP_ROSTER_UPDATE"); B.fire("GROUP_ROSTER_UPDATE")
-A.slash("usun 1")
+A.slash("delete 1")
 A.slash("ok 1")
 tick(5, { A, B })
 -- regroup: B still has old goal + undone state, syncs
@@ -171,17 +171,27 @@ check(done == true, "B merged done=true")
 -- quest diff
 A.chat = {}
 local sentBefore = B.sent
-A.slash("questy")
+A.slash("quests")
 tick(30, { A, B })
-check(has(A, "Wspolne questy: 11"), "quest diff shows 11 common")
+check(has(A, "Common quests: 11"), "quest diff shows 11 common")
 check(B.sent - sentBefore <= 8, "quest reply packed (" .. (B.sent - sentBefore) .. " msgs)")
 
 -- throttle: count sends per 10s window never above ~10
 -- spam pings
 local s0 = A.sent
-for i = 1, 30 do A.slash("ping czekaj") end
+for i = 1, 30 do A.slash("ping czekaj") end -- old Polish kind still accepted
 tick(3, { A, B })
 check(A.sent - s0 <= 9, "burst limited (" .. (A.sent - s0) .. " in 3s)")
+tick(40, { A, B })
+B.chat = {}
+A.slash("ping wait") tick(3, { A, B })
+check(has(B, "BIG:Levv: WAIT!"), "English ping kind shown")
+B.chat = {}
+A.slash("ping gotowe") tick(3, { A, B })
+check(has(B, "BIG:Levv: READY"), "old Polish ping alias maps to ready")
+B.chat = {}
+B.fire("CHAT_MSG_ADDON", "DuetFvr", "PG^chodz", "PARTY", "Levv")
+check(has(B, "BIG:Levv: Come to me!"), "old Polish PG kind received")
 tick(40, { A, B })
 -- malformed messages must not error
 local ok, err = pcall(function()

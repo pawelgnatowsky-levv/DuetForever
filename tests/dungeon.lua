@@ -1,4 +1,4 @@
--- lua5.1 dungeon.lua <katalog DuetForever>  (wymaga /tmp/df_test/sim.lua = kopia sim.lua)
+-- lua5.1 dungeon.lua <DuetForever dir>  (needs /tmp/df_test/sim.lua = copy of sim.lua)
 local DIR = arg[1]
 local f = io.open("/tmp/df_test/sim.lua"):read("*a")
 local harness = f:match("^(.-)%-%- quests: many"):gsub("local SRC = arg%[1%]", "local SRC = SRC")
@@ -27,15 +27,15 @@ check(Dg._cur().step == 2, "Revelosh down -> step 2")
 check(txt(A, "Boss: Baelog"), "panel shows Baelog next")
 tick(3, { A, B })
 check(B.ns.Dungeon._cur().step == 2, "partner step synced")
--- skok: ENCOUNTER_END dla Ironaya przeskakuje kroki
+-- jump: ENCOUNTER_END for Ironaya skips steps
 Dg._bossDown("Ironaya")
 check(Dg._cur().step == 5, "Ironaya down -> step 5 (after Ironaya)")
-A.slash("loch wstecz")
+A.slash("dungeon back")
 check(Dg._cur().step == 4, "manual back")
-A.slash("loch notatka skrec w lewo za posagiem")
+A.slash("dungeon note turn left past the statue")
 tick(3, { A, B })
-check(txt(B, "skrec w lewo za posagiem"), "note synced to partner panel")
--- nowy loch bez trasy: nagrywanie
+check(txt(B, "turn left past the statue"), "note synced to partner panel")
+-- new dungeon without a route: recording
 inst = { "Krol'dok Stronghold", "party", 1, "Normal", 5, 0, false, 99901 }
 Dg._enter()
 check(Dg._cur().recording, "unknown dungeon -> recording")
@@ -47,7 +47,7 @@ local r = A.env.DuetForeverDB.routes[99901]
 check(r and #r.steps == 2 and r.steps[2].boss == "Warlord Krol'dok", "recorded route saved: " .. tostring(r and #r.steps))
 inst = { "Krol'dok Stronghold", "party", 1, "Normal", 5, 0, false, 99901 }
 Dg._enter()
-check(not Dg._cur().recording and txt(A, "Idz do: Outer Bastion"), "second visit uses recorded route")
+check(not Dg._cur().recording and txt(A, "Go to: Outer Bastion"), "second visit uses recorded route")
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Dungeon.lua" } }, { __index = _G })); chunk()
