@@ -21,16 +21,17 @@ local function pre(env, mk, c)
     rawset(o, "SetSize", function(self, w, h) self.w, self.h = w, h end)
     rawset(o, "SetWidth", function(self, w) self.w = w end)
     rawset(o, "SetHeight", function(self, h) self.h = h end)
-    rawset(o, "SetTexture", function(self, t) self.tex = t end)
+    rawset(o, "SetTexture", function(self, t) if BADTEX and tostring(t):find("Parchment", 1, true) then self.tex = nil else self.tex = t end end)
+    rawset(o, "GetTexture", function(self) return rawget(self, "tex") end)
     rawset(o, "SetTexCoord", function(self, ...) self.coord = { ... } end)
     rawset(o, "SetFontObject", function(self, n) self.fontObj = n end)
     for _, k in ipairs({ "CreateTexture", "CreateFontString" }) do
-      rawset(o, k, function(self) return instrument(mk()) end)
+      rawset(o, k, function(self) local r = instrument(mk()) r.parent = self return r end)
     end
     return o
   end
   local cf = env.CreateFrame
-  env.CreateFrame = function(...) return instrument(cf(...)) end
+  env.CreateFrame = function(...) local r = instrument(cf(...)) r.parent = select(3, ...) return r end
   env.GetRealmName = function() return "Realm" end
   env.C_Spell.GetSpellName = function(id)
     if id == 2259 then return "Alchemy" elseif id == 2018 then return "Blacksmithing" end
@@ -501,16 +502,211 @@ do
     if t.coord and t.coord[1] == 1 and t.coord[2] == 0 then right = t elseif t.coord then left = t end
   end
   check(#pageTex == 0 or not anyPage2, "no Spellbook-Page-2 texture is used")
-  check(Bk.PAGE_TEX == "Interface\\Spellbook\\Spellbook-Page-1" and not Bk.PAGE_TEX:find("Page-2", 1, true), "page art is Spellbook-Page-1")
+  check(Bk.PAGE_TEX == "Interface\\AddOns\\DuetForever\\Textures\\Parchment" and Bk.PAGE_TEX_FALLBACK == "Interface\\Spellbook\\Spellbook-Page-1", "page art is our Parchment texture, fallback Spellbook-Page-1")
   check(Bk.PAGE_COORD_MIRROR[1] == 1 and Bk.PAGE_COORD_MIRROR[2] == 0 and Bk.PAGE_COORD_MIRROR[3] == 0 and Bk.PAGE_COORD_MIRROR[4] == 1, "right page is mirrored: SetTexCoord(1, 0, 0, 1)")
   check(Bk.PAGE_COORD[1] == 0 and Bk.PAGE_COORD[2] == 1, "left page is not mirrored")
-  check(right ~= nil and left ~= nil and right.tex == left.tex and right.tex == Bk.PAGE_TEX, "both pages use Page-1 (left plain, right mirrored)")
+  local pl, pr = Bk.pages[1], Bk.pages[2]
+  check(pl and pr and #Bk.pages == 2 and pl.tex.tex == Bk.PAGE_TEX and pr.tex.tex == Bk.PAGE_TEX, "both pages use Parchment.tga")
+  check(pl.tex.coord[1] == 0 and pl.tex.coord[2] == 1 and pr.tex.coord[1] == 1 and pr.tex.coord[2] == 0 and pr.tex.coord[3] == 0 and pr.tex.coord[4] == 1, "left normal, right mirrored")
+  BADTEX = true
+  local C = newClient("Cara", "MAGE", {})
+  BADTEX = nil
+  local cp = C.ns.Book.pages
+  check(#cp == 2 and cp[1].tex.tex == "Interface\\Spellbook\\Spellbook-Page-1" and cp[2].tex.tex == "Interface\\Spellbook\\Spellbook-Page-1" and cp[2].tex.coord[1] == 1,
+    "texture that fails to load (GetTexture nil) falls back to Spellbook-Page-1")
   check(Bk.ART == nil and Bk.ApplyArt == nil, "custom cover/spread/bookmark/divider textures are gone")
-  local tf = io.open(SRC:match("^(.*)/DuetForever%.lua$") .. "/Textures/BookCover.tga", "rb")
-  check(tf == nil, "no DuetForever/Textures folder shipped")
+  local tf = io.open(arg[1] .. "/Textures/Parchment.tga", "rb")
+  check(tf ~= nil, "Parchment.tga is shipped") if tf then local d = tf:read("*a") tf:close() check(#d > 1000000 and #d < 1153433 and d:byte(3) == 2 and d:byte(17) == 32, "Parchment.tga: uncompressed 32-bit, 512x512, under 1.1 MB (" .. #d .. ")") end
   check(rawget(bf, "status") == nil and rawget(bf, "credit") == nil, "no partner-list status line and no data credit footer in the window")
   check(Bk.LAYOUT.LC + Bk.LAYOUT.CW <= Bk.LAYOUT.centre - 24 and Bk.LAYOUT.RC >= Bk.LAYOUT.centre + 24, "entries keep 24 px clear of the gutter")
-  check(Bk.LAYOUT.FW == 860 and Bk.LAYOUT.FH == 580, "bigger window 860x580")
+  check(Bk.LAYOUT.FW == 880 and Bk.LAYOUT.FH == 590, "window 880x590 (equal margin around both pages)")
+end
+
+-- 8b. v0.5.4: geometry. Absolute rects computed from the mock's SetPoint / SetSize (x right, y down, frame top-left = 0,0)
+GEO = {}
+do
+  local L = Bk.LAYOUT
+  local PTS = { TOPLEFT = { 0, 0 }, TOP = { .5, 0 }, TOPRIGHT = { 1, 0 }, LEFT = { 0, .5 }, CENTER = { .5, .5 }, RIGHT = { 1, .5 },
+                BOTTOMLEFT = { 0, 1 }, BOTTOM = { .5, 1 }, BOTTOMRIGHT = { 1, 1 } }
+  local rect
+  rect = function(o)
+    if o == bf then return { x = 0, y = 0, w = L.FW, h = L.FH } end
+    local p = rawget(o, "pts") and o.pts[1]
+    assert(p, "element without SetPoint")
+    local pt, rel, rpt, ox, oy
+    if type(p[2]) == "number" then pt, rel, rpt, ox, oy = p[1], rawget(o, "parent"), p[1], p[2], p[3]
+    elseif type(p[3]) == "string" then pt, rel, rpt, ox, oy = p[1], p[2], p[3], p[4] or 0, p[5] or 0
+    else pt, rel, rpt, ox, oy = p[1], p[2], p[1], p[3] or 0, p[4] or 0 end
+    local pr = rect(rel)
+    local w, h = rawget(o, "w"), rawget(o, "h")
+    assert(w and h, "element without size")
+    local ax = pr.x + PTS[rpt][1] * pr.w + ox
+    local ay = pr.y + PTS[rpt][2] * pr.h - oy
+    return { x = ax - PTS[pt][1] * w, y = ay - PTS[pt][2] * h, w = w, h = h }
+  end
+  GEO.rect = rect
+  local function R(o) local r = rect(o) return r.x, r.y, r.x + r.w, r.y + r.h end
+  local function overlap(a, b)
+    local ax1, ay1, ax2, ay2 = R(a) local bx1, by1, bx2, by2 = R(b)
+    return ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2
+  end
+  local function inside(o, x1, y1, x2, y2)
+    local a, b, c, d = R(o) return a >= x1 - 1e-6 and b >= y1 - 1e-6 and c <= x2 + 1e-6 and d <= y2 + 1e-6
+  end
+  local function fmt(o) local a, b, c, d = R(o) return string.format("[%g,%g..%g,%g]", a, b, c, d) end
+  local PGL = { x = L.LX, y = L.PY, w = L.PW, h = L.PH }
+  local PGR = { x = L.RX, y = L.PY, w = L.PW, h = L.PH }
+  local pagesTop, pagesBottom = L.PY, L.PY + L.PH
+  local function name(o) return GEO.names and GEO.names[o] or "?" end
+
+  -- frame, pages, spine
+  check(L.LX == L.MARGIN and L.PY == L.MARGIN and L.FW - (L.RX + L.PW) == L.MARGIN and L.FH - (L.PY + L.PH) == L.MARGIN, "leather margin is equal on all four sides (" .. L.MARGIN .. ")")
+  check(L.LX + L.PW + L.GUT / 2 == L.FW / 2 and L.RX - (L.LX + L.PW) == L.GUT, "spine is centred in the frame")
+  for i, pg in ipairs(Bk.pages) do
+    local want = i == 1 and PGL or PGR
+    local br, tr = rect(pg.base), rect(pg.tex)
+    check(br.x == want.x and br.y == want.y and br.w == want.w and br.h == want.h, "page " .. i .. " fill is exactly the page rect")
+    check(tr.x == br.x and tr.y == br.y and tr.w == br.w and tr.h == br.h, "page " .. i .. " texture exactly fills the page (no overflow, no gap)")
+  end
+  check(rect(bf.title).x + rect(bf.title).w / 2 == L.FW / 2 and rect(bf.title).y + rect(bf.title).h <= pagesTop and rect(bf.title).y >= 0, "title is centred on the top frame, above the pages")
+  -- gutter shadow strips: inside their page, touching the spine
+  for i, t in ipairs(Bk.gutterBands) do
+    local left = i % 2 == 1
+    check(inside(t, left and L.LX or L.RX, pagesTop, left and L.LX + L.PW or L.RX + L.PW, pagesBottom), "gutter band " .. i .. " lies inside its page")
+  end
+
+  -- elements, grouped by page
+  local N, left, right, all = {}, {}, {}, {}
+  local function add(list, o, nm) N[o] = nm list[#list + 1] = o end
+  GEO.names = N
+  add(left, bf.search, "search box") add(left, bf.clearBtn, "clear x") add(left, bf.showDD.button, "Show dd") add(left, bf.showDD.labelFs, "Show label")
+  add(left, bf.srcDD.button, "Source dd") add(left, bf.srcDD.labelFs, "Source label") add(left, bf.allProfs, "all-profs check") add(left, bf.allProfsLabel, "all-profs label")
+  add(left, bf.prev, "Prev")
+  add(right, bf.summary, "summary") add(right, bf.sortDD.button, "Sort dd") add(right, bf.sortDD.labelFs, "Sort label") add(right, bf.hint, "hint") add(right, bf.next, "Next")
+  add(right, bf.track, "scroll track")
+  -- search label: the first font string with text "Search" that is a child of the frame
+  for _, fr in ipairs(A.frames) do if fr.text == "Search" and fr.parent == bf then add(left, fr, "Search label") end end
+  add(left, bf.empty, "empty text")
+  local rowEls = {}
+  for i, row in ipairs(bf.rows) do
+    local isLeft = i <= Bk.PER_PAGE
+    local grp = isLeft and left or right
+    add(grp, row, "row " .. i)
+    for _, k in ipairs({ "icon", "name", "skill", "prof", "srcIcon", "src", "who" }) do rowEls[#rowEls + 1] = { row, row[k], "row " .. i .. " " .. k } end
+  end
+  add(left, bf.pageL, "page number L") add(right, bf.pageR, "page number R")
+
+  -- containment: >= IN_OUT from the outer edge and >= IN_GUT from the gutter on each page (the track may use the outer margin down to 16 px)
+  local function bounds(isLeft, o)
+    local lo, hi = isLeft and L.LX + L.IN_OUT or L.RX + L.IN_GUT, isLeft and L.LX + L.PW - L.IN_GUT or L.RX + L.PW - L.IN_OUT
+    if o == bf.track then lo, hi = L.RX + L.PW - 16 - 3, L.RX + L.PW - 16 end
+    return lo, hi
+  end
+  local bad = {}
+  for _, isLeft in ipairs({ true, false }) do
+    for _, o in ipairs(isLeft and left or right) do
+      local lo, hi = bounds(isLeft, o)
+      if o == bf.pageL or o == bf.pageR then lo, hi = lo, hi end
+      if not inside(o, lo, pagesTop + 16, hi, pagesBottom - 16) then bad[#bad + 1] = N[o] .. fmt(o) end
+    end
+  end
+  check(#bad == 0, "header, rows, pager and track stay inside the page margins: " .. table.concat(bad, "; "))
+  -- all rows hide-proof: row sub-elements inside their row, no overlaps among them
+  local badRow, badOv = {}, {}
+  for i = 1, #bf.rows do
+    local row = bf.rows[i]
+    local els = {}
+    for _, e in ipairs(rowEls) do if e[1] == row then els[#els + 1] = e end end
+    for _, e in ipairs(els) do
+      local rr = rect(row)
+      if not inside(e[2], rr.x, rr.y, rr.x + rr.w, rr.y + rr.h) then badRow[#badRow + 1] = e[3] .. fmt(e[2]) end
+    end
+    for a = 1, #els do for b = a + 1, #els do
+      if overlap(els[a][2], els[b][2]) then badOv[#badOv + 1] = els[a][3] .. " x " .. els[b][3] end
+    end end
+  end
+  check(#badRow == 0, "icon, name, skill, source, who stay inside their row: " .. table.concat(badRow, "; "))
+  check(#badOv == 0, "no overlap inside a row: " .. table.concat(badOv, "; "))
+  -- skill column: fixed right inset (same right edge on every row), name never enters it
+  local rr1 = rect(bf.rows[1])
+  for i, row in ipairs(bf.rows) do
+    local r, sk, nm = rect(row), rect(row.skill), rect(row.name)
+    check(sk.x + sk.w == r.x + r.w and nm.x + nm.w <= sk.x and row.skill.w == L.SKILLW, "row " .. i .. ": skill column right-aligned at the row edge, name ends before it")
+    check(r.w == L.CW and r.h <= L.RH, "row " .. i .. " is content-wide and fits its pitch")
+  end
+  -- rows do not overlap each other nor the header or pager
+  local badR = {}
+  for i = 1, #bf.rows do
+    for j = i + 1, #bf.rows do if overlap(bf.rows[i], bf.rows[j]) then badR[#badR + 1] = i .. "x" .. j end end
+    for _, o in ipairs({ bf.search, bf.showDD.button, bf.srcDD.button, bf.sortDD.button, bf.allProfs, bf.summary, bf.hint, bf.prev, bf.next, bf.progress }) do
+      if overlap(bf.rows[i], o) then badR[#badR + 1] = "row " .. i .. " x " .. N[o] end
+    end
+  end
+  check(#badR == 0, "rows overlap neither each other, the header nor the pager: " .. table.concat(badR, "; "))
+  -- header: no overlaps among the header controls (incl. dropdown labels), common left margin per page, common rows
+  local hdr = { bf.search, bf.clearBtn, bf.showDD.button, bf.showDD.labelFs, bf.srcDD.button, bf.srcDD.labelFs, bf.allProfs, bf.allProfsLabel,
+                bf.summary, bf.sortDD.button, bf.sortDD.labelFs, bf.hint }
+  for _, fr in ipairs(A.frames) do if fr.text == "Search" and fr.parent == bf then hdr[#hdr + 1] = fr end end
+  local badH = {}
+  for a = 1, #hdr do for b = a + 1, #hdr do
+    if overlap(hdr[a], hdr[b]) then badH[#badH + 1] = (N[hdr[a] ] or "?") .. " x " .. (N[hdr[b] ] or "?") end
+  end end
+  check(#badH == 0, "no overlaps among the header controls: " .. table.concat(badH, "; "))
+  local searchLabel
+  for _, fr in ipairs(A.frames) do if fr.text == "Search" and fr.parent == bf then searchLabel = fr end end
+  local lx = { rect(searchLabel).x, rect(bf.showDD.button).x, rect(bf.showDD.labelFs).x, rect(bf.allProfs).x }
+  check(lx[1] == L.LC and lx[2] == L.LC and lx[3] == L.LC and lx[4] == L.LC and rect(bf.prev).x == L.LC, "left page: search label, Show dropdown+label, checkbox and Prev share the left margin " .. L.LC)
+  check(rect(bf.summary).x == L.RC and rect(bf.sortDD.button).x == L.RC and rect(bf.sortDD.labelFs).x == L.RC and rect(bf.hint).x == L.RC and rect(bf.rows[Bk.PER_PAGE + 1]).x == L.RC, "right page: summary, Sort, hint and rows share the left margin " .. L.RC)
+  check(rect(bf.rows[1]).x == L.LC and rect(bf.next).x + rect(bf.next).w == L.RC + L.CW, "left rows start at LC; Next ends at the right content edge")
+  local function cy(o) local r = rect(o) return r.y + r.h / 2 end
+  check(cy(searchLabel) == cy(bf.search) and cy(bf.search) == cy(bf.clearBtn) and cy(bf.search) == cy(bf.summary), "baseline row 1: search label, box, x and summary are centred on one line")
+  check(rect(bf.showDD.button).y == rect(bf.srcDD.button).y and rect(bf.srcDD.button).y == rect(bf.sortDD.button).y, "baseline row 2: Show, Source and Sort dropdowns share one top")
+  check(rect(bf.allProfs).y == rect(bf.hint).y and cy(bf.allProfs) == cy(bf.allProfsLabel), "row 3: checkbox, its label and the hint share one top")
+  check(rect(bf.showDD.labelFs).y + rect(bf.showDD.labelFs).h <= rect(bf.showDD.button).y and rect(bf.showDD.labelFs).y >= rect(bf.summary).y + rect(bf.summary).h,
+    "dropdown labels sit between the search row and their dropdowns")
+  -- pager: inside the bottom of the pages, label centred on the spine, Prev left / Next right on the page margins, one baseline
+  local pg, pn = rect(bf.pager), rect(bf.progress)
+  check(pg.y >= L.PY and pg.y + pg.h == L.PY + L.PH and pg.x == L.LX and pg.w == 2 * L.PW + L.GUT, "pager strip fills the bottom of both pages")
+  check(pn.x + pn.w / 2 == L.FW / 2 and cy(bf.progress) == cy(bf.prev) and cy(bf.prev) == cy(bf.next) and cy(bf.pageL) == cy(bf.prev), "page label centred on the spine; Prev, Next, label and numbers on one baseline")
+  check(rect(bf.pageL).x + rect(bf.pageL).w / 2 == L.LX + L.PW / 2 and rect(bf.pageR).x + rect(bf.pageR).w / 2 == L.RX + L.PW / 2, "page numbers centred on their pages")
+  check(not overlap(bf.prev, bf.progress) and not overlap(bf.next, bf.progress) and not overlap(bf.prev, bf.pageL) and not overlap(bf.next, bf.pageR), "pager widgets do not overlap")
+  check(Bk.PER_PAGE == 6 and rect(bf.rows[Bk.PER_PAGE]).y + rect(bf.rows[Bk.PER_PAGE]).h <= pg.y, "last row ends above the pager strip")
+  -- bookmarks: flush to the right frame edge, equal x, equal spacing, inside the frame height
+  local tx, gaps, okTab = nil, {}, true
+  for i, b in ipairs(Bk.tabs.buttons) do
+    local p = b.pts[1]
+    local r = rect(b)
+    tx = tx or p[4]
+    if p[2] ~= bf or p[3] ~= "TOPRIGHT" or p[4] ~= tx then okTab = false end
+    if i > 1 then gaps[#gaps + 1] = r.y - (rect(Bk.tabs.buttons[i - 1]).y + rect(Bk.tabs.buttons[i - 1]).h) end
+    if r.y < L.PY or r.y + r.h > L.PY + L.PH then okTab = false end
+  end
+  local eqGap = true
+  for _, g in ipairs(gaps) do if g ~= gaps[1] then eqGap = false end end
+  check(okTab and eqGap and #gaps == #Bk.PROFS, "bookmarks: same x on the frame's right edge, equal spacing (" .. tostring(gaps[1]) .. " px), inside the page height")
+  -- the close button and the title stay in the top margin
+  check(not overlap(bf.title, bf.close), "title does not touch the close button")
+  -- the geometry is reproducible for the preview
+  local e = os.getenv("DF_GEO_JSON")
+  if e then
+    local out = {}
+    local function jr(o, nm) local r = rect(o) return string.format("%q:{\"x\":%g,\"y\":%g,\"w\":%g,\"h\":%g}", nm, r.x, r.y, r.w, r.h) end
+    local items = {}
+    for o, nm in pairs(N) do if o ~= bf.empty then items[#items + 1] = jr(o, nm) end end
+    for i, b in ipairs(Bk.tabs.buttons) do items[#items + 1] = jr(b, "tab " .. i) end
+    items[#items + 1] = jr(bf.pager, "pager") items[#items + 1] = jr(bf.progress, "progress") items[#items + 1] = jr(bf.title, "title")
+    items[#items + 1] = jr(bf.pager.plate, "plate")
+    for _, k in ipairs({ "icon", "name", "skill", "prof", "srcIcon", "src", "who" }) do
+      for i = 1, #bf.rows do items[#items + 1] = jr(bf.rows[i][k], "row " .. i .. " " .. k) end
+    end
+    local lay = {}
+    for k, v in pairs(L) do if type(v) == "number" then lay[#lay + 1] = string.format("%q:%g", k, v) end end
+    local ga = {}
+    for i = 1, L.GUTTER_BANDS do ga[#ga + 1] = string.format("%g", L.GutterAlpha(i)) end
+    local fh = io.open(e, "w")
+    fh:write("{\"layout\":{" .. table.concat(lay, ",") .. "},\"gutterAlpha\":[" .. table.concat(ga, ",") .. "],\"rects\":{" .. table.concat(items, ",") .. "}}")
+    fh:close()
+  end
 end
 
 -- 9. v0.5.3: layout, short names, best source, sorting ----------------------------------------------------------------
@@ -530,7 +726,6 @@ do
   local r = bf.rows[1]
   check(r.skill.pts[1][1] == "TOPRIGHT" and r.skill.w >= 60, "skill number is a fixed right column")
   check(r.name.pts[1][2] + r.name.w <= L.CW - r.skill.w, "name box ends before the skill column")
-  check(r.src.pts[1][2] + r.src.w <= L.CW - r.skill.w, "source line ends before the skill column")
   check(-r.src.pts[1][3] >= -r.name.pts[1][3] + r.name.h, "source line starts below the name box")
   check(r.who.pts[1][3] < r.src.pts[1][3], "who-knows line is below the source line")
 

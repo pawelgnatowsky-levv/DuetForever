@@ -714,21 +714,30 @@ M._incoming = incoming
 ---------------------------------------------------------------------------
 -- UI: /duet book
 ---------------------------------------------------------------------------
--- geometry (offsets from the frame's top-left corner, y downwards). The pager strip sits BELOW the list area.
-local FW, FH = 860, 580                 -- frame
-local PW, PH = 400, 510                 -- one page
-local LX, RX, PY = 24, 436, 44          -- left page x, right page x, pages top
-local CW = 368                          -- content width: 14 px from the outer edge, 24 px from the gutter (centre x = 430)
-local LC, RC = LX + 14, RX + 18         -- content left x of the left and the right page
-local LIST_TOP = PY + 124               -- first row
+-- geometry (offsets from the frame's top-left corner, y downwards). One margin M around both pages, spine exactly in the centre.
+local MARGIN = 40                           -- frame margin: leather visible on all four sides (title lives in the top one)
+local PW, PH, GUT = 392, 510, 16        -- one page, the spine strip between the pages
+local FW, FH = 2 * MARGIN + 2 * PW + GUT, 2 * MARGIN + PH -- frame 880 x 590
+local LX, RX, PY = MARGIN, MARGIN + PW + GUT, MARGIN -- left page x, right page x, pages top
+local IN_OUT, IN_GUT = 22, 24           -- inner margin: from the outer page edge (>= 16) and from the gutter (>= 24)
+local CW = PW - IN_OUT - IN_GUT         -- content width
+local LC, RC = LX + IN_OUT, RX + IN_GUT -- content left x of the left and the right page
+local ROW1, ROW2, ROW3 = PY + 16, PY + 62, PY + 92 -- header rows: search / summary (h 26), dropdowns (h 22, labels above), checkbox / hint
+local LIST_TOP = PY + 126               -- first row
 local RH = 56                           -- row pitch
-local PAGER_H = 34                      -- pager strip height (bottom of the pages)
+local PAGER_H = 44                      -- pager strip height (bottom of the pages)
 local PAGER_TOP = PY + PH - PAGER_H     -- top of the pager strip
 local PER_PAGE = math.floor((PAGER_TOP - LIST_TOP) / RH) -- rows per page from the available height; one spread shows 2 * PER_PAGE
 local SPREAD = PER_PAGE * 2
 M.PER_PAGE, M.SPREAD = PER_PAGE, SPREAD
-M.LAYOUT = { FW = FW, FH = FH, PW = PW, PH = PH, LX = LX, RX = RX, PY = PY, LC = LC, RC = RC, CW = CW, centre = LX + PW + (RX - LX - PW) / 2,
-             LIST_TOP = LIST_TOP, RH = RH, PAGER_TOP = PAGER_TOP, PAGER_H = PAGER_H }
+-- soft shadow along the spine on each page (inner fold): GUTTER_BANDS bands of GUTTER_BAND px, alpha falls off away from the spine
+local GUTTER_BANDS, GUTTER_BAND = 6, 5
+local function GutterAlpha(i) return 0.40 * (1 - (i - 1) / GUTTER_BANDS) ^ 1.7 end
+M.LAYOUT = { FW = FW, FH = FH, PW = PW, PH = PH, GUT = GUT, MARGIN = MARGIN, LX = LX, RX = RX, PY = PY, LC = LC, RC = RC, CW = CW, centre = FW / 2,
+             IN_OUT = IN_OUT, IN_GUT = IN_GUT, ROW1 = ROW1, ROW2 = ROW2, ROW3 = ROW3,
+             LIST_TOP = LIST_TOP, RH = RH, PAGER_TOP = PAGER_TOP, PAGER_H = PAGER_H,
+             GUTTER_BANDS = GUTTER_BANDS, GUTTER_BAND = GUTTER_BAND, GutterAlpha = GutterAlpha,
+             SKILLW = 84, TAB_W = 132, TAB_H = 38, TAB_PITCH = 41, TAB_X = -6 }
 -- mode "missing" (default) = only recipes this character does not know yet; offset = index before the first recipe of the spread
 local S = { prof = 0, mode = "missing", src = nil, search = "", offset = 0, list = {}, touched = false, showAll = false, sort = "skill" }
 M.state = S
@@ -1337,28 +1346,34 @@ function M.TurnPage(dir)
   return true
 end
 
--- Parchment page: always a plain parchment colour underneath, the Blizzard spellbook page over it when the client has it (0.5.0 look).
--- The right page uses the same Spellbook-Page-1 mirrored (SetTexCoord(1, 0, 0, 1)): Spellbook-Page-2 rendered as a smeared strip.
-M.PAGE_TEX = "Interface\\Spellbook\\Spellbook-Page-1"
-M.PAGE_COORD = { 0, 1, 0, 1 }       -- left page: the whole texture, as in 0.5.0
+-- Parchment page: a colour fill underneath and our own aged-parchment texture (Textures/Parchment.tga, 512x512, made by
+-- scripts/gen_parchment.py) exactly over the page rectangle. The right page is the same texture mirrored (SetTexCoord(1, 0, 0, 1)), so the
+-- burnt edge faces outward on both pages. If the file does not load (GetTexture nil) the Blizzard spellbook page is used instead.
+M.PAGE_TEX = "Interface\\AddOns\\DuetForever\\Textures\\Parchment"
+M.PAGE_TEX_FALLBACK = "Interface\\Spellbook\\Spellbook-Page-1"
+M.PAGE_COORD = { 0, 1, 0, 1 }        -- left page: the whole texture
 M.PAGE_COORD_MIRROR = { 1, 0, 0, 1 } -- right page: mirrored
+M.pages = {}
 local function Parchment(f, x, y, w, h, mirror)
   local base = f:CreateTexture(nil, "BACKGROUND")
-  base:SetColorTexture(0.87, 0.77, 0.57, 1)
+  base:SetColorTexture(0.85, 0.73, 0.54, 1)
   base:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
   base:SetSize(w, h)
   local tex = f:CreateTexture(nil, "BORDER")
-  local ok = pcall(tex.SetTexture, tex, M.PAGE_TEX)
+  tex:SetTexture(M.PAGE_TEX)
+  tex.fallback = false
+  if not tex:GetTexture() then -- file missing or not loadable: Blizzard page
+    tex:SetTexture(M.PAGE_TEX_FALLBACK)
+    tex.fallback = true
+    if not tex:GetTexture() then tex:Hide() end
+  end
   local c = mirror and M.PAGE_COORD_MIRROR or M.PAGE_COORD
   tex:SetTexCoord(c[1], c[2], c[3], c[4])
-  local id = ok and tex.GetTextureFileID and tex:GetTextureFileID()
-  if ok and (not tex.GetTextureFileID or (id and id ~= 0)) then
-    tex:SetAllPoints(base)
-    tex:SetAlpha(0.9)
-  else
-    tex:Hide()
-  end
+  tex:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+  tex:SetSize(w, h)
+  if tex.fallback then tex:SetAlpha(0.9) end
   base.tex = tex
+  M.pages[#M.pages + 1] = { base = base, tex = tex, x = x, y = y, w = w, h = h, mirror = mirror and true or false }
   return base
 end
 
@@ -1509,7 +1524,9 @@ local function MakeDropdown(f, def, x, y)
   dd.kind, dd.button = kind, b
   b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
   local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  lbl:SetPoint("BOTTOMLEFT", b, "TOPLEFT", kind == "classic" and 17 or 2, 1)
+  lbl:SetPoint("BOTTOMLEFT", b, "TOPLEFT", kind == "classic" and 17 or 0, 1)
+  lbl:SetSize(100, 12)
+  lbl:SetJustifyH("LEFT")
   lbl:SetText(def.label)
   lbl:SetTextColor(0.25, 0.15, 0.06)
   dd.labelFs = lbl
@@ -1537,7 +1554,8 @@ local function BuildUI()
   f:SetBackdropColor(0.20, 0.11, 0.06, 1)
   f:SetBackdropBorderColor(0.45, 0.30, 0.15, 1)
   f.title:ClearAllPoints()
-  f.title:SetPoint("TOP", f, "TOP", 0, -14)
+  f.title:SetSize(480, 24)
+  f.title:SetPoint("CENTER", f, "TOP", 0, -MARGIN / 2)
   f.title:SetJustifyH("CENTER")
   Serif(f.title, 20)
   f.title:SetTextColor(1, 0.82, 0.2)
@@ -1547,23 +1565,28 @@ local function BuildUI()
   Parchment(f, LX, -PY, PW, PH, false)
   Parchment(f, RX, -PY, PW, PH, true)
   local spine = f:CreateTexture(nil, "ARTWORK")
-  spine:SetColorTexture(0.25, 0.14, 0.07, 0.9)
+  spine:SetColorTexture(0.16, 0.09, 0.045, 1)
   spine:SetPoint("TOPLEFT", f, "TOPLEFT", LX + PW, -PY)
-  spine:SetSize(RX - LX - PW, PH)
-  local function Shadow(x, a)
-    local t = f:CreateTexture(nil, "ARTWORK")
-    t:SetColorTexture(0.25, 0.14, 0.07, a)
-    t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -PY)
-    t:SetSize(8, PH)
+  spine:SetSize(GUT, PH)
+  -- inner fold: banded dark gradient on each page along the spine
+  M.gutterBands = {}
+  for i = 1, GUTTER_BANDS do
+    for side = 1, 2 do
+      local t = f:CreateTexture(nil, "ARTWORK")
+      t:SetColorTexture(0.16, 0.09, 0.045, GutterAlpha(i))
+      local x = side == 1 and (LX + PW - i * GUTTER_BAND) or (RX + (i - 1) * GUTTER_BAND)
+      t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -PY)
+      t:SetSize(GUTTER_BAND, PH)
+      M.gutterBands[#M.gutterBands + 1] = t
+    end
   end
-  Shadow(LX + PW - 8, 0.18) Shadow(RX, 0.18)
 
   -- bookmarks on the right edge
   M.tabs = { buttons = {} }
   local tabs = M.tabs
   for i = 1, #M.PROFS + 1 do
     local b = CreateFrame("Button", nil, f)
-    b:SetSize(118, 38)
+    b:SetSize(M.LAYOUT.TAB_W, M.LAYOUT.TAB_H)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -1571,7 +1594,7 @@ local function BuildUI()
     b.icon:SetPoint("LEFT", 8, 0)
     b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     b.label:SetPoint("LEFT", 38, 0)
-    b.label:SetWidth(72)
+    b.label:SetWidth(M.LAYOUT.TAB_W - 46)
     b.label:SetJustifyH("LEFT")
     b.star = b:CreateTexture(nil, "OVERLAY")
     b.star:SetTexture("Interface\\COMMON\\ReputationStar")
@@ -1596,7 +1619,7 @@ local function BuildUI()
       if d then
         local sel = d.idx == S.prof
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", f, "TOPRIGHT", sel and -4 or -10, -PY - 2 - (i - 1) * 41)
+        b:SetPoint("TOPLEFT", f, "TOPRIGHT", M.LAYOUT.TAB_X, -PY - 2 - (i - 1) * M.LAYOUT.TAB_PITCH)
         b.icon:SetTexture(d.idx > 0 and M.ProfIcon(d.idx) or "Interface\\Icons\\INV_Misc_Book_09")
         b.label:SetText((sel and "|cffffd100" or "|cffe8d8b0") .. d.label .. "|r")
         if sel then b.bg:SetColorTexture(0.60, 0.45, 0.22, 1) else b.bg:SetColorTexture(0.30, 0.17, 0.09, 1) end
@@ -1620,12 +1643,15 @@ local function BuildUI()
   -- left page header: search + filters
   local ink = function(fs) fs:SetTextColor(0.25, 0.15, 0.06) end
   local lbl = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  lbl:SetPoint("TOPLEFT", LC, -PY - 14)
+  lbl:SetPoint("TOPLEFT", f, "TOPLEFT", LC, -ROW1)
+  lbl:SetSize(50, 26)
+  if lbl.SetJustifyV then lbl:SetJustifyV("MIDDLE") end
+  lbl:SetJustifyH("LEFT")
   lbl:SetText("Search")
   ink(lbl)
   f.search = CreateFrame("EditBox", "DuetRecipeBookSearch", f, "InputBoxTemplate")
-  f.search:SetSize(224, 18)
-  f.search:SetPoint("TOPLEFT", LX + 70, -PY - 10)
+  f.search:SetSize(200, 18)
+  f.search:SetPoint("TOPLEFT", f, "TOPLEFT", LC + 56, -ROW1 - 4)
   f.search:SetAutoFocus(false)
   f.search:SetMaxLetters(40)
   f.search:SetScript("OnTextChanged", ns.Safe(function(self)
@@ -1637,54 +1663,58 @@ local function BuildUI()
   f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
   f.clearBtn = CreateFrame("Button", nil, f)
   f.clearBtn:SetSize(18, 18)
-  f.clearBtn:SetPoint("LEFT", f.search, "RIGHT", 4, 0)
+  f.clearBtn:SetPoint("TOPLEFT", f, "TOPLEFT", LC + 56 + 200 + 4, -ROW1 - 4)
   f.clearBtn.text = f.clearBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   f.clearBtn.text:SetPoint("CENTER", 0, 0)
   f.clearBtn.text:SetText("x")
   f.clearBtn.text:SetTextColor(0.5, 0.1, 0.1)
-  if f.clearBtn.SetHighlightTexture then f.clearBtn:SetHighlightTexture("Interface\Buttons\UI-Common-MouseHilight") end
+  if f.clearBtn.SetHighlightTexture then f.clearBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight") end
   f.clearBtn:SetScript("OnClick", ns.Safe(function() f.search:ClearFocus() M.SetSearch("") end))
   f.clearBtn:SetScript("OnEnter", function(self) ShowTip(self, "Clear search") end)
   f.clearBtn:SetScript("OnLeave", HideTip)
   f.clearBtn:Hide()
 
   f.showDD = MakeDropdown(f, { label = "Show", w = 150, tip = "Choose which recipes the book lists: the ones you are missing, or the ones you, your partner or your alts know.",
-    options = ModeOptions, get = function() return S.mode end, set = function(v) M.SetMode(v) end }, LX + 14, -PY - 46)
+    options = ModeOptions, get = function() return S.mode end, set = function(v) M.SetMode(v) end }, LC, -ROW2)
   f.srcDD = MakeDropdown(f, { label = "Source", w = 150, tip = "Only list recipes that come from one kind of source, such as a trainer or a vendor.",
-    options = SourceOptions, get = function() return S.src or "any" end, set = function(v) M.SetSource(v) end }, LX + 172, -PY - 46)
+    options = SourceOptions, get = function() return S.src or "any" end, set = function(v) M.SetSource(v) end }, LC + 160, -ROW2)
+  f.sortDD = MakeDropdown(f, { label = "Sort", w = 150, tip = "Order of the list: by skill, lowest or highest first, or by name. Your choice is remembered.",
+    options = SortOptions, get = function() return S.sort end, set = function(v) M.SetSort(v) end }, RC, -ROW2)
   f.allProfs = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
   f.allProfs:SetSize(22, 22)
-  f.allProfs:SetPoint("TOPLEFT", LX + 10, -PY - 70)
+  f.allProfs:SetPoint("TOPLEFT", f, "TOPLEFT", LC, -ROW3)
   f.allProfs:SetScript("OnClick", ns.Safe(function(self) M.SetShowAll(self:GetChecked() and true or false) end))
   local al = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  al:SetPoint("LEFT", f.allProfs, "RIGHT", 0, 0)
+  al:SetPoint("TOPLEFT", f, "TOPLEFT", LC + 24, -ROW3)
+  al:SetSize(180, 22)
+  if al.SetJustifyV then al:SetJustifyV("MIDDLE") end
+  al:SetJustifyH("LEFT")
   al:SetText("Show all professions")
   ink(al)
+  f.allProfsLabel = al
 
-
-  f.hint = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.hint:SetPoint("TOPLEFT", LC, -PY - 94)
-  f.hint:SetWidth(CW)
-  f.hint:SetHeight(28)
-  if f.hint.SetMaxLines then f.hint:SetMaxLines(2) end
-  f.hint:SetJustifyH("LEFT")
+  -- right page header: summary (same band as the search row), profession hint (same row as the checkbox)
   f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  f.summary:SetPoint("TOPLEFT", RC, -PY - 8)
-  f.summary:SetWidth(CW)
-  f.summary:SetHeight(26)
+  f.summary:SetPoint("TOPLEFT", f, "TOPLEFT", RC, -ROW1)
+  f.summary:SetSize(CW, 26)
   if f.summary.SetMaxLines then f.summary:SetMaxLines(2) end
-  if f.summary.SetJustifyV then f.summary:SetJustifyV("TOP") end
+  if f.summary.SetJustifyV then f.summary:SetJustifyV("MIDDLE") end
   f.summary:SetJustifyH("LEFT")
-  f.sortDD = MakeDropdown(f, { label = "Sort", w = 150, tip = "Order of the list: by skill, lowest or highest first, or by name. Your choice is remembered.",
-    options = SortOptions, get = function() return S.sort end, set = function(v) M.SetSort(v) end }, RC - 4, -PY - 46)
+  f.hint = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", RC, -ROW3)
+  f.hint:SetSize(CW, 28)
+  if f.hint.SetMaxLines then f.hint:SetMaxLines(2) end
+  if f.hint.SetJustifyV then f.hint:SetJustifyV("TOP") end
+  f.hint:SetJustifyH("LEFT")
   f.empty = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.empty:SetPoint("TOPLEFT", LC, -PY - 190)
-  f.empty:SetWidth(CW)
+  f.empty:SetPoint("TOPLEFT", f, "TOPLEFT", LC, -LIST_TOP - 60)
+  f.empty:SetSize(CW, 50)
   f.empty:SetJustifyH("CENTER")
 
   -- rows: icon, name (up to 2 lines), source line, who knows it; the skill number has its own fixed column on the right
   f.rows = {}
-  local SKILLW, NAMEW = 70, CW - 42 - 70 - 6
+  local SKILLW = M.LAYOUT.SKILLW
+  local NAMEW = CW - 42 - SKILLW - 6
   for i = 1, SPREAD do
     local left = i <= PER_PAGE
     local k = left and i or i - PER_PAGE
@@ -1704,12 +1734,12 @@ local function BuildUI()
     if row.name.SetWordWrap then row.name:SetWordWrap(true) end
     row.skill = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.skill:SetPoint("TOPRIGHT", 0, -4)
-    row.skill:SetWidth(SKILLW)
+    row.skill:SetSize(SKILLW, 14)
     row.skill:SetTextColor(0.35, 0.22, 0.08)
     row.skill:SetJustifyH("RIGHT")
     row.prof = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     row.prof:SetPoint("TOPRIGHT", 0, -18)
-    row.prof:SetWidth(SKILLW)
+    row.prof:SetSize(SKILLW, 10)
     row.prof:SetTextColor(0.45, 0.33, 0.18)
     row.prof:SetJustifyH("RIGHT")
     row.srcIcon = row:CreateTexture(nil, "ARTWORK")
@@ -1717,14 +1747,14 @@ local function BuildUI()
     row.srcIcon:SetPoint("TOPLEFT", 42, -28)
     row.src = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.src:SetPoint("TOPLEFT", 58, -28)
-    row.src:SetSize(NAMEW - 16, 13)
+    row.src:SetSize(CW - 58, 13)
     if row.src.SetMaxLines then row.src:SetMaxLines(1) end
     if row.src.SetWordWrap then row.src:SetWordWrap(false) end
     row.src:SetJustifyH("LEFT")
     row.src:SetTextColor(0.22, 0.14, 0.06)
     row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.who:SetPoint("TOPLEFT", 42, -41)
-    row.who:SetSize(NAMEW, 12)
+    row.who:SetSize(CW - 42, 12)
     if row.who.SetWordWrap then row.who:SetWordWrap(false) end
     row.who:SetJustifyH("LEFT")
     if row.SetHighlightTexture then row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") end
@@ -1741,35 +1771,50 @@ local function BuildUI()
   -- pager strip below the list area: Prev, page numbers, "Page x of y", Next
   f.pager = CreateFrame("Frame", nil, f)
   f.pager:SetPoint("TOPLEFT", f, "TOPLEFT", LX, -PAGER_TOP)
-  f.pager:SetSize(RX + PW - LX, PAGER_H)
+  f.pager:SetSize(2 * PW + GUT, PAGER_H)
   local line = f.pager:CreateTexture(nil, "ARTWORK")
   line:SetColorTexture(0.42, 0.27, 0.10, 0.45)
-  line:SetPoint("TOPLEFT", f.pager, "TOPLEFT", 14, 0)
-  line:SetSize(RX + PW - LX - 28, 1)
+  line:SetPoint("TOPLEFT", f.pager, "TOPLEFT", IN_OUT, 0)
+  line:SetSize(PW - IN_OUT - IN_GUT, 1)
   f.pager.line = line
+  local line2 = f.pager:CreateTexture(nil, "ARTWORK")
+  line2:SetColorTexture(0.42, 0.27, 0.10, 0.45)
+  line2:SetPoint("TOPLEFT", f.pager, "TOPLEFT", PW + GUT + IN_GUT, 0)
+  line2:SetSize(PW - IN_OUT - IN_GUT, 1)
+  f.pager.line2 = line2
+  local PBY = PAGER_H - 16 - 20 -- buttons and labels share one baseline row, 16 px above the page bottom
   f.pageL = f.pager:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.pageL:SetPoint("CENTER", f.pager, "LEFT", PW / 2, 0)
+  f.pageL:SetSize(40, 20)
+  f.pageL:SetPoint("TOPLEFT", f.pager, "TOPLEFT", PW / 2 - 20, -PBY)
   f.pageR = f.pager:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.pageR:SetPoint("CENTER", f.pager, "LEFT", RX - LX + PW / 2, 0)
-  f.pageL:SetTextColor(0.25, 0.15, 0.06)
-  f.pageR:SetTextColor(0.25, 0.15, 0.06)
+  f.pageR:SetSize(40, 20)
+  f.pageR:SetPoint("TOPLEFT", f.pager, "TOPLEFT", PW + GUT + PW / 2 - 20, -PBY)
+  for _, fs in ipairs({ f.pageL, f.pageR }) do
+    fs:SetJustifyH("CENTER")
+    if fs.SetJustifyV then fs:SetJustifyV("MIDDLE") end
+    fs:SetTextColor(0.25, 0.15, 0.06)
+  end
   f.prev = UI.Button(f.pager, "< Prev page", 90, 20, function() M.TurnPage(-1) end)
-  f.prev:SetPoint("LEFT", f.pager, "LEFT", 12, 0)
+  f.prev:SetPoint("TOPLEFT", f.pager, "TOPLEFT", IN_OUT, -PBY)
   f.next = UI.Button(f.pager, "Next page >", 90, 20, function() M.TurnPage(1) end)
-  f.next:SetPoint("RIGHT", f.pager, "RIGHT", -12, 0)
-  local plate = f.pager:CreateTexture(nil, "ARTWORK", nil, 1) -- parchment plate: the text straddles the spine
-  plate:SetColorTexture(0.87, 0.77, 0.57, 1)
-  plate:SetSize(96, 20)
-  plate:SetPoint("CENTER", f.pager, "CENTER", 0, 0)
+  f.next:SetPoint("TOPLEFT", f.pager, "TOPLEFT", 2 * PW + GUT - IN_OUT - 90, -PBY)
+  -- dark leather plate over the spine carries the "Page x of y" label, centred on the spine
+  local plate = f.pager:CreateTexture(nil, "ARTWORK", nil, 1)
+  plate:SetColorTexture(0.16, 0.09, 0.045, 1)
+  plate:SetSize(110, 20)
+  plate:SetPoint("TOPLEFT", f.pager, "TOPLEFT", PW + GUT / 2 - 55, -PBY)
   f.pager.plate = plate
   f.progress = f.pager:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  f.progress:SetPoint("CENTER", f.pager, "CENTER", 0, 0)
-  f.progress:SetTextColor(0.25, 0.15, 0.06)
+  f.progress:SetSize(110, 20)
+  f.progress:SetPoint("TOPLEFT", f.pager, "TOPLEFT", PW + GUT / 2 - 55, -PBY)
+  f.progress:SetJustifyH("CENTER")
+  if f.progress.SetJustifyV then f.progress:SetJustifyV("MIDDLE") end
+  f.progress:SetTextColor(1, 0.82, 0.2)
   f.trackH = PER_PAGE * RH
   f.track = f:CreateTexture(nil, "ARTWORK")
   f.track:SetColorTexture(0.25, 0.14, 0.07, 0.25)
   f.track:SetSize(3, f.trackH)
-  f.track:SetPoint("TOPLEFT", f, "TOPLEFT", RX + PW - 8, -LIST_TOP)
+  f.track:SetPoint("TOPLEFT", f, "TOPLEFT", RX + PW - 19, -LIST_TOP)
   f.thumb = f:CreateTexture(nil, "OVERLAY")
   f.thumb:SetColorTexture(0.45, 0.28, 0.10, 0.9)
   f.thumb:SetSize(3, 30)
