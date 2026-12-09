@@ -30,6 +30,7 @@ local SPECS = {
   spec("Tank mode outside dungeons", nil, CDB, "tankMode", false, "tank", true),
   spec("Partner cooldown bar", nil, DB, "cdBar", true, "cd", true),
   spec("Share herbs and ore with partner", nil, DB, "nodePins", true, "nodes", true),
+  spec("Alt cooldown notice at login", nil, DB, "profCDNotify", true, "profcd notify", true),
   spec("Tooltip hints (loot, materials, drops)", nil, DB, "lootTips", true, "loot", true),
   spec("Camp markers on the map", nil, CDB, "campPins", true, "farm pins", false),
   spec("Seal timer", "PALADIN", CDB, "sealTimer", true, "sealtimer", true),
@@ -173,6 +174,8 @@ local function BuildMinimapButton()
     GameTooltip:AddLine("Left click: show/hide the window", 1, 1, 1)
     GameTooltip:AddLine("Right click: options", 1, 1, 1)
     GameTooltip:AddLine("Drag: move around the minimap", 0.7, 0.7, 0.7)
+    local rdy = ns.ProfCD and ns.ProfCD.ReadyText and ns.ProfCD.ReadyText()
+    if rdy then GameTooltip:AddLine("Ready on alts: " .. rdy, 0.25, 1, 0.25, true) end
     GameTooltip:Show()
   end))
   mb:SetScript("OnLeave", ns.Safe(function() GameTooltip:Hide() end))
