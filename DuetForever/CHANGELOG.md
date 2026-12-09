@@ -1,5 +1,9 @@
 # Duet Forever – changelog
 
+## 0.5.2 (2026-12-09) – full smoke test fixes
+- A "secret" partner name (UnitName in combat) could break /duet quests, /duet spec, /duet loot and the blessing button label; secret names are now ignored and the saved/session partner name is used.
+- New tests/smoke.lua: every /duet command and alias, every registered event (also with secret values), 60 s of OnUpdate, fuzzed addon messages of every type and every panel, in and out of combat.
+
 ## 0.5.1 (2026-12-09) – recipe book fixes
 - Recipe book pages are now a plain parchment fill with soft darker edges and a thin brown border (no more smeared or stretched Blizzard page art).
 - Known recipes: a recipe counts as known when the game says you know its spell (IsPlayerSpell), cached and refreshed on SPELLS_CHANGED, LEARNED_SPELL_IN_TAB, NEW_RECIPE_LEARNED and TRADE_SKILL_UPDATE; starter recipes ("Learned automatically") are known when you have the profession. The trade window scan stays.

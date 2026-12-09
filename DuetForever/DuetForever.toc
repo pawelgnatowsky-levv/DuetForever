@@ -2,7 +2,7 @@
 ## Title: Duet Forever
 ## Notes: Duo and solo play: partner, pings, shared goals, quest comparison, buff and seal reminders.
 ## Author: Levv & Julcia (prototype: Claude)
-## Version: 0.5.1
+## Version: 0.5.2
 ## SavedVariables: DuetForeverDB
 ## SavedVariablesPerCharacter: DuetForeverCharDB
 

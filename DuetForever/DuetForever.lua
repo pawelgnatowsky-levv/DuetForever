@@ -29,7 +29,7 @@ function ns.Flag(fn, ...)
   return v
 end
 local PREFIX = "DuetFvr"
-local VERSION = "0.5.1"
+local VERSION = "0.5.2"
 
 local DB                       -- SavedVariables (account)
 local CDB                      -- SavedVariablesPerCharacter (character profile)
@@ -182,7 +182,9 @@ end
 
 local function PartnerName()
   local u = PartnerUnit()
-  return DB.partner or P.name or (u and UnitName(u)) or "partner"
+  local un = u and UnitName(u)
+  if IsSecret(un) then un = nil end -- a secret name cannot be concatenated
+  return DB.partner or P.name or un or "partner"
 end
 
 ---------------------------------------------------------------------------
@@ -1550,7 +1552,8 @@ local function UpdateBlessButton()
   BB.lockedUnit = bound
   local tex = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id))
   if tex then BB.icon:SetTexture(tex) end
-  local who = unit == "player" and "you" or (UnitName(unit) or "?")
+  local un = unit ~= "player" and UnitName(unit)
+  local who = unit == "player" and "you" or ((un and not IsSecret(un) and un) or "?")
   BB.label:SetText(who)
   BB.info = (name or choice) .. " -> " .. who
 end
