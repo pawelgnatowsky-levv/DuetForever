@@ -247,7 +247,10 @@ end
 ---------------------------------------------------------------------------
 -- Where to go
 ---------------------------------------------------------------------------
+local contCache = {}
 local function Continent(mapID)
+  local c = contCache[mapID]
+  if c ~= nil then return c or nil end
   local p = mapID
   for _ = 1, 4 do
     local par = ParentOf(p)
@@ -255,10 +258,12 @@ local function Continent(mapID)
     p = par
     if C_Map and C_Map.GetMapInfo then
       local ok, info = pcall(C_Map.GetMapInfo, p)
-      if ok and type(info) == "table" and Enum and Enum.UIMapType and info.mapType == Enum.UIMapType.Continent then return p end
+      if ok and type(info) == "table" and Enum and Enum.UIMapType and info.mapType == Enum.UIMapType.Continent then contCache[mapID] = p return p end
     end
   end
-  return p ~= mapID and p or nil
+  local r = p ~= mapID and p or nil
+  contCache[mapID] = r or false
+  return r
 end
 
 -- zone map ids of the same continent as mapID (from the data, via the parent map)
@@ -377,6 +382,7 @@ local function PctColour(pct)
 end
 
 -- the tiles of an overlay, row-major, 256 px each (the same split the game uses)
+local function Pow2(n) local f = 16 while f < n do f = f * 2 end return f end
 local function ForEachTile(ov, fn)
   local files, w, h = ov[7], ov[2], ov[3]
   local cols = math.max(1, math.ceil(w / 256))
@@ -401,6 +407,7 @@ function X.DrawZone(mapID)
           local t = Tex(nt)
           t:ClearAllPoints()
           t:SetTexture(fid)
+          t:SetTexCoord(0, tw < 256 and tw / Pow2(tw) or 1, 0, th < 256 and th / Pow2(th) or 1)
           t:SetVertexColor(1, 0.15, 0.15, 0.6)
           t:SetPoint("TOPLEFT", canvasFrame, "TOPLEFT", (a.ov[4] + dx) * k, -(a.ov[5] + dy) * k)
           t:SetSize(tw * k, th * k)
@@ -413,6 +420,8 @@ function X.DrawZone(mapID)
         local t = Tex(nt)
         t:ClearAllPoints()
         t:SetColorTexture(1, 0.1, 0.1, 0.3)
+        t:SetTexCoord(0, 1, 0, 1)
+        t:SetVertexColor(1, 1, 1, 1)
         t:SetPoint("TOPLEFT", canvasFrame, "TOPLEFT", a.ov[4] * k, -a.ov[5] * k)
         t:SetSize(a.w * k, a.h * k)
         t:Show()
@@ -443,6 +452,8 @@ function X.DrawContinent(mapID)
         tx:SetTexture(nil)
         local cr, cg, cb = PctColour(p.pct)
         tx:SetColorTexture(cr, cg, cb, 0.28)
+        tx:SetTexCoord(0, 1, 0, 1)
+        tx:SetVertexColor(1, 1, 1, 1)
         tx:SetPoint("TOPLEFT", canvasFrame, "TOPLEFT", l * k, -t * kh)
         tx:SetSize((r - l) * k, (b - t) * kh)
         tx:Show()
@@ -490,6 +501,8 @@ local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", ns.Safe(function(_, event)
   if event == "PLAYER_ENTERING_WORLD" then
     C_Timer.After(5, function() X.ScanAchievements() X.LearnHere() end)
+  elseif event == "ACHIEVEMENT_EARNED" then
+    X.ScanAchievements()
   else
     X.LearnHere()
   end
@@ -497,11 +510,17 @@ end))
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ACHIEVEMENT_EARNED" }) do pcall(ev.RegisterEvent, ev, e) end
 
 local ticker = CreateFrame("Frame")
-local accL, accD = 0, 0
+local accL, accD, accF = 0, 0, 0
 ticker:SetScript("OnUpdate", ns.Safe(function(_, dt)
-  accL, accD = accL + dt, accD + dt
+  accL, accD, accF = accL + dt, accD + dt, accF + dt
   if accL >= LEARN_EVERY then accL = 0 if not ns.InCombat() then X.LearnHere() end end
-  if accD >= DRAW_EVERY then accD = 0 X.Draw() end
+  if accD >= DRAW_EVERY then
+    accD = 0
+    local shown = WorldMapFrame and WorldMapFrame:IsShown()
+    local okM, m = false, nil
+    if shown then okM, m = pcall(WorldMapFrame.GetMapID, WorldMapFrame) end
+    if not shown or not okM or m ~= X.drawn or accF >= 2 or not (canvasFrame and canvasFrame:IsShown()) then accF = 0 X.Draw() end
+  end
 end))
 
 ---------------------------------------------------------------------------
@@ -522,7 +541,7 @@ end
 ns.slash.explore = function(rest)
   local cdb = CDB()
   rest = (rest or ""):lower()
-  if rest == "on" or rest == "off" then
+  if (rest == "on" or rest == "off") and cdb then
     cdb.exploreOverlay = rest == "on"
     Print("Exploration overlay on the world map: " .. rest)
     X.Draw()

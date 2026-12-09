@@ -164,6 +164,25 @@ function L.RecordFactions()
       end
     end
   end
+  -- modern clients: C_Reputation (reaction 8 = Exalted)
+  local CR = C_Reputation
+  if not GetNumFactions and CR and CR.GetNumFactions and CR.GetFactionDataByIndex then
+    local ok, n = pcall(CR.GetNumFactions)
+    if ok and type(n) == "number" and not IsSecret(n) then
+      for i = 1, math.min(n, 200) do
+        local ok2, d = pcall(CR.GetFactionDataByIndex, i)
+        if ok2 and type(d) == "table" then Mark(d.name, d.reaction) end
+      end
+    end
+  end
+  if not GetFactionInfoByID and CR and CR.GetFactionDataByID then
+    for _, bg in ipairs(L.BG) do
+      for _, id in ipairs(bg.ids) do
+        local ok, d = pcall(CR.GetFactionDataByID, id)
+        if ok and type(d) == "table" then Mark(d.name, d.reaction) end
+      end
+    end
+  end
   if GetFactionInfoByID then
     for _, bg in ipairs(L.BG) do
       for _, id in ipairs(bg.ids) do
@@ -308,6 +327,7 @@ local function BuildUI()
   f.total:SetPoint("TOPLEFT", 12, -30)
   f.hide = UI.Button(f, "Hide done", 80, 20, function()
     local c = ns.CDB()
+    if not c then return end
     c.legacyHideDone = not c.legacyHideDone
     L.Refresh()
   end)

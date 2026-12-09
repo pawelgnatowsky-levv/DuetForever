@@ -43,9 +43,14 @@ local MAX_ID = 2000000
 local QUALITY_HEX = { [0] = "|cff9d9d9d", "|cffffffff", "|cff1eff00", "|cff0070dd", "|cffa335ee", "|cffff8000", "|cffe6cc80" }
 
 local function DB() return ns.DB() end
+local myKeyCache -- M.Who runs for every recipe on each refresh: build the key once (realm and name do not change)
 local function MyKey()
+  if myKeyCache then return myKeyCache end
   local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName()) or ""
-  return (ns.myName or UnitName("player") or "?") .. "-" .. (realm or ""):gsub("%s", "")
+  local name = ns.myName or UnitName("player")
+  local key = (name or "?") .. "-" .. (realm or ""):gsub("%s", "")
+  if name and realm ~= "" and not IsSecret(name) then myKeyCache = key end
+  return key
 end
 M.MyKey = MyKey
 local function Short(key) return (tostring(key):gsub("%-.*$", "")) end
@@ -368,7 +373,8 @@ end
 local function LearnedStore() return Store("recipesLearned") end
 
 -- adds a recipe that is not in RecipeData to DB.recipesLearned (returns true when added)
-function M.AddLearned(key, e)
+-- defer = true: do not rebuild the index (the caller rebuilds once after a batch)
+function M.AddLearned(key, e, defer)
   local st = LearnedStore()
   if not st or type(e) ~= "table" or not PROF_BY_KEY[e.prof] then return false end
   local ix = M.Index()
@@ -376,13 +382,13 @@ function M.AddLearned(key, e)
   if e.item and e.item > 0 and ix.byItem[e.item] then return false end
   if e.recipeItem and e.recipeItem > 0 and ix.byRecipeItem[e.recipeItem] then return false end
   if st[key] then
-    if (st[key].src == "U" or not st[key].loc) and e.src ~= "U" then st[key] = e M.Index(true) return true end
+    if (st[key].src == "U" or not st[key].loc) and e.src ~= "U" then st[key] = e if not defer then M.Index(true) end return true end
     return false
   end
   if Count(st) >= M.MAX_LEARNED then return false end
   e.at = time()
   st[key] = e
-  M.Index(true)
+  if not defer then M.Index(true) end
   return true
 end
 
@@ -420,12 +426,12 @@ local function RecordWindow(spells, lineName)
   for id in pairs(spells) do
     if not set[id] and n < M.MAX_KNOWN then set[id] = true n = n + 1 end
     if not ix.bySpell[id] then
-      if M.AddLearned(id, { prof = pk, spell = id, item = 0, recipeItem = 0, skill = 0, src = "U", loc = "Seen in a trade skill window (source unknown)" }) then
+      if M.AddLearned(id, { prof = pk, spell = id, item = 0, recipeItem = 0, skill = 0, src = "U", loc = "Seen in a trade skill window (source unknown)" }, true) then
         newLearned = newLearned + 1
       end
     end
   end
-  if newLearned > 0 then Print("Recipe book: " .. newLearned .. " new " .. pk .. " recipe(s) added.") end
+  if newLearned > 0 then M.Index(true) Print("Recipe book: " .. newLearned .. " new " .. pk .. " recipe(s) added.") end
   if M.frame and M.frame:IsShown() then M.Refresh() end
   return best
 end
@@ -499,14 +505,14 @@ function M.LearnFromTrainer(entries)
     if id and PROF_BY_KEY[e.prof] then
       local ok
       if k == "item" then
-        ok = M.AddLearned("c" .. id, { prof = e.prof, spell = 0, item = id, recipeItem = 0, skill = e.skill or 0, src = "T", loc = LocText("Trainer", npc, zone) })
+        ok = M.AddLearned("c" .. id, { prof = e.prof, spell = 0, item = id, recipeItem = 0, skill = e.skill or 0, src = "T", loc = LocText("Trainer", npc, zone) }, true)
       else
-        ok = M.AddLearned(id, { prof = e.prof, spell = id, item = 0, recipeItem = 0, skill = e.skill or 0, src = "T", loc = LocText("Trainer", npc, zone) })
+        ok = M.AddLearned(id, { prof = e.prof, spell = id, item = 0, recipeItem = 0, skill = e.skill or 0, src = "T", loc = LocText("Trainer", npc, zone) }, true)
       end
       if ok then added = added + 1 end
     end
   end
-  if added > 0 then Print("Recipe book: " .. added .. " new trainer recipe(s) added.") end
+  if added > 0 then M.Index(true) Print("Recipe book: " .. added .. " new trainer recipe(s) added.") end
   return added
 end
 
@@ -542,13 +548,12 @@ function M.LearnFromMerchant(items)
     local pi
     for i, p in ipairs(M.PROFS) do if p.sub and p.sub == it.sub then pi = i end end
     if id and pi and not ix.byRecipeItem[id] then
-      if M.AddLearned("i" .. id, { prof = M.PROFS[pi].key, spell = 0, item = 0, recipeItem = id, skill = 0, src = "V", loc = LocText("Vendor", npc, zone) }) then
+      if M.AddLearned("i" .. id, { prof = M.PROFS[pi].key, spell = 0, item = 0, recipeItem = id, skill = 0, src = "V", loc = LocText("Vendor", npc, zone) }, true) then
         added = added + 1
-        ix = M.Index()
       end
     end
   end
-  if added > 0 then Print("Recipe book: " .. added .. " new vendor recipe(s) added.") end
+  if added > 0 then M.Index(true) Print("Recipe book: " .. added .. " new vendor recipe(s) added.") end
   return added
 end
 
