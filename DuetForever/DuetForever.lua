@@ -29,7 +29,7 @@ function ns.Flag(fn, ...)
   return v
 end
 local PREFIX = "DuetFvr"
-local VERSION = "0.5.0"
+local VERSION = "0.5.1"
 
 local DB                       -- SavedVariables (account)
 local CDB                      -- SavedVariablesPerCharacter (character profile)

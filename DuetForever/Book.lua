@@ -13,15 +13,15 @@ local UI = ns.UI
 
 -- profession key (also the key in RecipeData and DB.recipesKnown), short label, tab label, base spell (localized name), recipe item subclass
 M.PROFS = {
-  { key = "Alchemy", icon = "Interface\\Icons\\Trade_Alchemy", abbr = "ALC", tab = "Alchemy", spell = 2259, sub = 6 },
-  { key = "Blacksmithing", icon = "Interface\\Icons\\Trade_BlackSmithing", abbr = "BS", tab = "Smith", spell = 2018, sub = 4 },
-  { key = "Enchanting", icon = "Interface\\Icons\\Trade_Engraving", abbr = "ENC", tab = "Enchant", spell = 7411, sub = 8 },
-  { key = "Engineering", icon = "Interface\\Icons\\Trade_Engineering", abbr = "ENG", tab = "Engin.", spell = 4036, sub = 3 },
-  { key = "Leatherworking", icon = "Interface\\Icons\\Trade_LeatherWorking", abbr = "LW", tab = "Leather", spell = 2108, sub = 1 },
-  { key = "Tailoring", icon = "Interface\\Icons\\Trade_Tailoring", abbr = "TAI", tab = "Tailor", spell = 3908, sub = 2 },
-  { key = "Cooking", icon = "Interface\\Icons\\INV_Misc_Food_15", abbr = "COK", tab = "Cooking", spell = 2550, sub = 5 },
-  { key = "First Aid", icon = "Interface\\Icons\\Spell_Holy_SealOfSacrifice", abbr = "FA", tab = "1st Aid", spell = 3273, sub = 7 },
-  { key = "Mining", icon = "Interface\\Icons\\Trade_Mining", abbr = "MIN", tab = "Mining", spell = 2575 },
+  { key = "Alchemy", icon = "Interface\\Icons\\Trade_Alchemy", abbr = "ALC", tab = "Alchemy", spell = 2259, sub = 6, ranks = { 2259, 3101, 3464, 11611 } },
+  { key = "Blacksmithing", icon = "Interface\\Icons\\Trade_BlackSmithing", abbr = "BS", tab = "Smith", spell = 2018, sub = 4, ranks = { 2018, 3100, 3538, 9785 } },
+  { key = "Enchanting", icon = "Interface\\Icons\\Trade_Engraving", abbr = "ENC", tab = "Enchant", spell = 7411, sub = 8, ranks = { 7411, 7412, 7413, 13920 } },
+  { key = "Engineering", icon = "Interface\\Icons\\Trade_Engineering", abbr = "ENG", tab = "Engin.", spell = 4036, sub = 3, ranks = { 4036, 4037, 4038, 12656 } },
+  { key = "Leatherworking", icon = "Interface\\Icons\\Trade_LeatherWorking", abbr = "LW", tab = "Leather", spell = 2108, sub = 1, ranks = { 2108, 3104, 3811, 10662 } },
+  { key = "Tailoring", icon = "Interface\\Icons\\Trade_Tailoring", abbr = "TAI", tab = "Tailor", spell = 3908, sub = 2, ranks = { 3908, 3909, 3910, 12180 } },
+  { key = "Cooking", icon = "Interface\\Icons\\INV_Misc_Food_15", abbr = "COK", tab = "Cooking", spell = 2550, sub = 5, ranks = { 2550, 3102, 3413, 18260 } },
+  { key = "First Aid", icon = "Interface\\Icons\\Spell_Holy_SealOfSacrifice", abbr = "FA", tab = "1st Aid", spell = 3273, sub = 7, ranks = { 3273, 3274, 7924, 10846 } },
+  { key = "Mining", icon = "Interface\\Icons\\Trade_Mining", abbr = "MIN", tab = "Mining", spell = 2575, ranks = { 2575, 2576, 3564, 10248 } },
 }
 local PROF_BY_KEY = {}
 for i, p in ipairs(M.PROFS) do PROF_BY_KEY[p.key] = i end
@@ -139,17 +139,26 @@ end
 ---------------------------------------------------------------------------
 -- Names (resolved in the game's language, cached), quality, links
 ---------------------------------------------------------------------------
+local requested = {} -- ids whose data was already requested this session (no request loops)
 local function SpellNameOf(id)
   local n
   if C_Spell and C_Spell.GetSpellName then
     local ok, r = pcall(C_Spell.GetSpellName, id)
     if ok then n = r end
   end
+  if not n and C_Spell and C_Spell.GetSpellInfo then
+    local ok, r = pcall(C_Spell.GetSpellInfo, id)
+    if ok then n = type(r) == "table" and r.name or r end
+  end
   if not n and GetSpellInfo then
     local ok, r = pcall(GetSpellInfo, id)
     if ok then n = type(r) == "table" and r.name or r end
   end
   if type(n) == "string" and n ~= "" and not IsSecret(n) then return n end
+  if C_Spell and C_Spell.RequestLoadSpellData and not requested["s" .. id] then
+    requested["s" .. id] = true
+    pcall(C_Spell.RequestLoadSpellData, id)
+  end
 end
 local function ItemNameOf(id)
   local n
@@ -162,7 +171,10 @@ local function ItemNameOf(id)
     if ok then n = r end
   end
   if type(n) == "string" and n ~= "" and not IsSecret(n) then return n end
-  if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+  if C_Item and C_Item.RequestLoadItemDataByID and not requested["i" .. id] then
+    requested["i" .. id] = true
+    pcall(C_Item.RequestLoadItemDataByID, id)
+  end
 end
 local function ItemQualityOf(id)
   local q
@@ -266,6 +278,35 @@ function M.PartnerHasData()
   return st ~= nil and key ~= nil and st[key] ~= nil
 end
 
+-- the character itself: IsPlayerSpell(craft spell), cached per session; starter recipes count when the character has the profession
+local spellKnown = {}
+local ownCache -- API part of OwnProfs
+local ownMerged
+function M.InvalidateKnown() spellKnown = {} ownCache = nil ownMerged = nil end
+local function PlayerKnows(id)
+  local v = spellKnown[id]
+  if v ~= nil then return v end
+  v = false
+  local f = IsPlayerSpell or IsSpellKnown
+  if f then
+    local ok, r = pcall(f, id)
+    if ok and r == true and not IsSecret(r) then v = true end
+  end
+  spellKnown[id] = v
+  return v
+end
+M.PlayerKnows = PlayerKnows
+local function IsStarter(rec)
+  if rec.starter == nil then
+    rec.starter = false
+    for _, l in ipairs(rec.locs) do
+      if l.text:lower():find("learned automatically", 1, true) then rec.starter = true end
+    end
+  end
+  return rec.starter
+end
+M.IsStarter = IsStarter
+
 -- returns knownByMe, knownByPartner, { alt names }
 function M.Who(rec)
   local pk = M.PROFS[rec.prof].key
@@ -273,6 +314,8 @@ function M.Who(rec)
   if rec.spell > 0 then
     local s = M.KnownSet(MyKey(), pk)
     me = s ~= nil and s[rec.spell] == true
+    if not me then me = PlayerKnows(rec.spell) end
+    if not me and IsStarter(rec) and M.OwnProfsRef()[rec.prof] then me = true end
     local ps = M.PartnerSet(pk)
     partner = ps ~= nil and ps[rec.spell] == true
     local st = Store("recipesKnown")
@@ -304,8 +347,8 @@ M.WhoText = WhoText
 ---------------------------------------------------------------------------
 -- Filtering
 ---------------------------------------------------------------------------
-M.MODES = { "all", "missing", "mine", "partner", "alts" }
-M.MODE_LABEL = { all = "All", missing = "Missing", mine = "Known by me", partner = "Known by partner", alts = "Known by alts" }
+M.MODES = { "missing", "mine", "partner", "alts", "all" }
+M.MODE_LABEL = { all = "Everything", missing = "Missing", mine = "Known by me", partner = "Known by partner", alts = "Known by my alts" }
 
 local function Haystack(rec)
   local p = M.PROFS[rec.prof]
@@ -315,15 +358,19 @@ local function Haystack(rec)
 end
 
 -- profIdx: 0 = all professions; mode: one of M.MODES; src: source type letter or nil; search: free text (all words must match)
-function M.Filter(profIdx, search, mode, src)
+-- ownOnly: on the All tab keep only the character's own professions (when it has any)
+function M.Filter(profIdx, search, mode, src, ownOnly)
   local ix = M.Index()
   local base = (profIdx and profIdx > 0) and ix.list[profIdx] or ix.all
+  local own = ownOnly and not (profIdx and profIdx > 0) and M.OwnProfsRef() or nil
+  if own and not next(own) then own = nil end
   local words = {}
   for w in (search or ""):lower():gmatch("%S+") do words[#words + 1] = w end
   local out = {}
   for _, rec in ipairs(base) do
     local ok = true
-    if src and not rec.types:find(src, 1, true) then ok = false end
+    if own and not own[rec.prof] then ok = false end
+    if ok and src and not rec.types:find(src, 1, true) then ok = false end
     if ok and mode and mode ~= "all" then
       local me, partner, alts = M.Who(rec)
       if mode == "missing" then ok = not me
@@ -421,6 +468,7 @@ local function RecordWindow(spells, lineName)
   local pk = M.PROFS[best].key
   local set = M.KnownSet(MyKey(), pk, true)
   if not set then return nil end
+  M.InvalidateKnown()
   local n = Count(set)
   local newLearned = 0
   for id in pairs(spells) do
@@ -666,18 +714,50 @@ M._incoming = incoming
 ---------------------------------------------------------------------------
 -- UI: /duet book
 ---------------------------------------------------------------------------
-local PER_PAGE = 7                 -- recipes per page; one spread (two pages) shows 2 * PER_PAGE
+local PER_PAGE = 6                 -- recipes per page; one spread (two pages) shows 2 * PER_PAGE
 local SPREAD = PER_PAGE * 2
 M.PER_PAGE, M.SPREAD = PER_PAGE, SPREAD
 -- mode "missing" (default) = only recipes this character does not know yet; offset = index before the first recipe of the spread
-local S = { prof = 0, mode = "missing", src = nil, search = "", offset = 0, list = {}, touched = false }
+local S = { prof = 0, mode = "missing", src = nil, search = "", offset = 0, list = {}, touched = false, showAll = false }
 M.state = S
 
-local function Cycle(list, cur, dir)
-  for i, v in ipairs(list) do if v == cur then return list[(i - 1 + dir) % #list + 1] end end
-  return list[1]
+local SRC_ORDER = { "any", "T", "V", "D", "Q", "R", "W" }
+local SRC_DESC = {
+  any = "Every source", T = "Learned from a profession trainer", V = "Sold by a vendor", D = "Dropped by a creature or boss",
+  Q = "Quest reward", R = "Sold by a faction vendor for reputation", W = "Found in the world or a special event",
+}
+local SRC_PHRASE = { T = "trainers", V = "vendors", D = "drops", Q = "quests", R = "reputation rewards", W = "world sources" }
+local function PartnerLabel()
+  local n = Short(ns.PartnerName and ns.PartnerName() or "")
+  return n ~= "" and n or "Your partner"
 end
-local SRC_CYCLE = { "any", "T", "V", "R", "Q", "D", "W", "U" }
+local function ModeOptions()
+  return {
+    { value = "missing", text = "Missing", desc = "Recipes you do not know yet" },
+    { value = "mine", text = "Known by me", desc = "Recipes you already know" },
+    { value = "partner", text = "Known by partner", desc = PartnerLabel() .. " can craft it for you" },
+    { value = "alts", text = "Known by my alts", desc = "Recipes your other characters know" },
+    { value = "all", text = "Everything", desc = "Every recipe, known or not" },
+  }
+end
+local function SourceOptions()
+  local o = {}
+  for _, k in ipairs(SRC_ORDER) do
+    o[#o + 1] = { value = k, text = k == "any" and "Any" or M.TYPES[k].name, desc = SRC_DESC[k] }
+  end
+  return o
+end
+
+-- the plain-language line at the top of the right page
+function M.SummaryText()
+  local subject = S.prof > 0 and (M.PROFS[S.prof].key .. " recipes") or (S.showAll and "recipes of all professions" or "recipes of your professions")
+  local mode = ({ missing = " you do not know yet", mine = " you already know", partner = " that " .. PartnerLabel() .. " knows",
+                  alts = " that your alts know", all = "" })[S.mode] or ""
+  local src = S.src and SRC_PHRASE[S.src] and ("from " .. SRC_PHRASE[S.src]) or "from any source"
+  local t = "Showing: " .. subject .. mode .. ", " .. src
+  if S.search ~= "" then t = t .. ", matching \"" .. S.search .. "\"" end
+  return t .. " (" .. #S.list .. ")"
+end
 
 -- location text without the repeated type name ("Trainer: X" -> "X")
 local function Body(l)
@@ -728,12 +808,13 @@ local function ModifiedClick()
   return IsShiftKeyDown and IsShiftKeyDown() or false
 end
 
--- professions this character has: [profIdx] = true (known list exists, or the profession APIs list it)
-function M.OwnProfs()
+-- professions this character has: [profIdx] = true (known list exists, profession spells, or the profession APIs list it)
+local function ApiProfs()
   local own = {}
-  local c = (DB() and DB().recipesKnown or {})[MyKey()]
-  if type(c) == "table" then
-    for pi, p in ipairs(M.PROFS) do if c[p.key] then own[pi] = true end end
+  for pi, p in ipairs(M.PROFS) do
+    for _, id in ipairs(p.ranks or { p.spell }) do
+      if PlayerKnows(id) then own[pi] = true break end
+    end
   end
   if GetProfessions and GetProfessionInfo then
     local ok, a, b, c1, d, e = pcall(GetProfessions)
@@ -750,12 +831,35 @@ function M.OwnProfs()
   if GetNumSkillLines and GetSkillLineInfo then
     local ok, n = pcall(GetNumSkillLines)
     if ok and type(n) == "number" and not IsSecret(n) then
-      for i = 1, math.min(n, 80) do
-        local ok2, name, header = pcall(GetSkillLineInfo, i)
-        local pi = ok2 and not header and M.ProfIndexByName(name)
+      for i = 1, math.min(n, 80) do -- headers too: a collapsed header hides nothing we need, names are compared case-insensitively
+        local ok2, name = pcall(GetSkillLineInfo, i)
+        local pi = ok2 and M.ProfIndexByName(name)
         if pi then own[pi] = true end
       end
     end
+  end
+  return own
+end
+local function OwnSet()
+  if ownMerged then return ownMerged end
+  ownCache = ownCache or ApiProfs()
+  local own = {}
+  for pi in pairs(ownCache) do own[pi] = true end
+  for pi in pairs(M.OwnFromDB()) do own[pi] = true end
+  ownMerged = own
+  return own
+end
+function M.OwnProfsRef() return OwnSet() end
+function M.OwnProfs()
+  local own = {}
+  for pi in pairs(OwnSet()) do own[pi] = true end
+  return own
+end
+function M.OwnFromDB()
+  local own = {}
+  local c = (DB() and DB().recipesKnown or {})[MyKey()]
+  if type(c) == "table" then
+    for pi, p in ipairs(M.PROFS) do if c[p.key] then own[pi] = true end end
   end
   return own
 end
@@ -763,8 +867,8 @@ end
 -- the profession bookmarks in order: All, my professions (starred), then the others
 function M.TabOrder()
   local own = M.OwnProfs()
-  local order = { { key = "all", idx = 0, label = "All Recipes" } }
-  for pi, p in ipairs(M.PROFS) do if own[pi] then order[#order + 1] = { key = p.key, idx = pi, label = p.key, star = true } end end
+  local order = { { key = "all", idx = 0, label = "All Recipes", own = true } }
+  for pi, p in ipairs(M.PROFS) do if own[pi] then order[#order + 1] = { key = p.key, idx = pi, label = p.key, star = true, own = true } end end
   for pi, p in ipairs(M.PROFS) do if not own[pi] then order[#order + 1] = { key = p.key, idx = pi, label = p.key } end end
   return order, own
 end
@@ -850,22 +954,20 @@ local function TurnSound()
   if PlaySound and SOUNDKIT and SOUNDKIT.IG_ABILITY_PAGE_TURN then pcall(PlaySound, SOUNDKIT.IG_ABILITY_PAGE_TURN) end
 end
 
+local function MaxOffset() return math.max(0, #S.list - SPREAD) end
 function M.PageInfo()
   local n = #S.list
   local pages = math.max(1, math.ceil(n / SPREAD))
-  return math.floor(S.offset / SPREAD) + 1, pages, n
+  local page = (S.offset >= MaxOffset()) and pages or (math.floor(S.offset / SPREAD) + 1)
+  return math.min(page, pages), pages, n
 end
 
 function M.Refresh()
   local f = M.frame
   if not f or not f.rows then return end
-  S.list = M.Filter(S.prof, S.search, S.mode, S.src)
+  S.list = M.Filter(S.prof, S.search, S.mode, S.src, not S.showAll)
   local n = #S.list
-  local maxOff = math.max(0, math.floor((n - 1) / SPREAD) * SPREAD)
-  if S.offset > maxOff then S.offset = maxOff end
-  if S.offset < 0 then S.offset = 0 end
-  S.offset = math.floor(S.offset / SPREAD) * SPREAD
-  local showKnown = S.mode ~= "missing"
+  S.offset = math.max(0, math.min(math.floor(S.offset), MaxOffset())) -- keep the position, only clamp it
   for i, row in ipairs(f.rows) do
     local rec = S.list[S.offset + i]
     row.rec = rec
@@ -887,9 +989,20 @@ function M.Refresh()
   local page, pages = M.PageInfo()
   f.pageL:SetText(tostring(page * 2 - 1))
   f.pageR:SetText(tostring(page * 2))
+  f.progress:SetText("Page " .. page .. " of " .. pages)
+  if f.thumb then
+    local th = f.trackH or 294
+    local frac = MaxOffset() > 0 and (S.offset / MaxOffset()) or 0
+    local len = math.max(16, math.floor(th * math.min(1, SPREAD / math.max(n, 1))))
+    f.thumb:SetHeight(len)
+    f.thumb:ClearAllPoints()
+    f.thumb:SetPoint("TOPLEFT", f.track, "TOPLEFT", 0, -math.floor((th - len) * frac))
+    f.track:SetShown(n > SPREAD)
+    f.thumb:SetShown(n > SPREAD)
+  end
   if f.prev then if page > 1 then f.prev:Enable() else f.prev:Disable() end end
   if f.next then if page < pages then f.next:Enable() else f.next:Disable() end end
-  local pn = S.prof > 0 and M.PROFS[S.prof].key or "All Professions"
+  local pn = S.prof > 0 and M.PROFS[S.prof].key or (S.showAll and "All Professions" or "My Professions")
   f.title:SetText("Recipe Book - " .. pn)
   local hint = M.HintFor(S.prof)
   f.hint:SetText(hint and ("|cff7a3b00" .. hint .. "|r") or "")
@@ -900,18 +1013,42 @@ function M.Refresh()
   else
     f.empty:SetText("")
   end
-  local known = 0
-  for _, rec in ipairs(S.list) do if (M.Who(rec)) then known = known + 1 end end
-  f.status:SetText("|cff5a4020" .. (showKnown and (n .. " recipes, " .. known .. " known by you") or (n .. " recipes you do not know yet")) ..
-    (M.PartnerHasData() and "" or "\n(partner list: open the book while grouped)") .. "|r")
-  f.modeBtn:SetText("Filter: " .. M.MODE_LABEL[S.mode])
-  f.srcBtn:SetText("Source: " .. (S.src and M.TYPES[S.src].name or "Any"))
-  if f.known then f.known:SetChecked(showKnown) end
+  f.summary:SetText("|cff3b2a14" .. M.SummaryText() .. "|r")
+  f.status:SetText(M.PartnerHasData() and "" or "|cff5a4020(partner list: open the book while grouped)|r")
+  for _, dd in ipairs(M.dropdowns) do dd.Update() end
+  if f.clearBtn then f.clearBtn:SetShown(S.search ~= "") end
+  if f.allProfs then f.allProfs:SetChecked(S.showAll) end
   if M.tabs then M.tabs.Layout() end
 end
 
-function M.SetShowKnown(on)
-  S.mode = on and "all" or "missing"
+function M.SetMode(mode)
+  if not M.MODE_LABEL[mode] then return end
+  S.mode = mode
+  S.offset = 0
+  M.Refresh()
+end
+
+function M.SetSource(src)
+  if src == "any" or src == "" then src = nil end
+  if src and not M.TYPES[src] then return end
+  S.src = src
+  S.offset = 0
+  M.Refresh()
+end
+
+-- old "Show known" checkbox state mapped onto the Show dropdown
+function M.SetShowKnown(on) M.SetMode(on and "all" or "missing") end
+
+-- moves the continuous list by n entries (negative = up); the left page shows entries i..i+5, the right page i+6..i+11
+function M.Scroll(n)
+  local old = S.offset
+  S.offset = math.max(0, math.min(S.offset + n, MaxOffset()))
+  if S.offset ~= old then M.Refresh() return true end
+  return false
+end
+
+function M.SetShowAll(on)
+  S.showAll = on and true or false
   S.offset = 0
   M.Refresh()
 end
@@ -930,37 +1067,221 @@ function M.SetSearch(text)
   M.Refresh()
 end
 
+-- typing: filter as you go, at most every 0.2 s (the latest text wins)
+local searchQueued = false
+function M.QueueSearch(text)
+  text = text or ""
+  if text == S.search then return end
+  local function Apply()
+    searchQueued = false
+    local f = M.frame
+    local t = f and f.search and f.search:GetText() or text
+    if t ~= S.search then S.search = t S.offset = 0 M.Refresh() end
+  end
+  if not (C_Timer and C_Timer.After) then Apply() return end
+  if searchQueued then return end
+  searchQueued = true
+  C_Timer.After(0.2, ns.Safe(Apply))
+end
+
 function M.TurnPage(dir)
-  local page, pages = M.PageInfo()
-  local np = math.max(1, math.min(pages, page + dir))
-  if np == page then return false end
-  S.offset = (np - 1) * SPREAD
+  if not M.Scroll(dir * SPREAD) then return false end
   TurnSound()
-  M.Refresh()
   return true
 end
 
--- parchment page: always a plain parchment colour underneath, a built-in page texture over it when the client has it
-local function Parchment(f, x, y, w, h, path)
-  local base = f:CreateTexture(nil, "BACKGROUND")
-  base:SetColorTexture(0.87, 0.77, 0.57, 1)
-  base:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
-  base:SetSize(w, h)
-  local tex = f:CreateTexture(nil, "BORDER")
-  local ok = pcall(tex.SetTexture, tex, path)
-  local id = ok and tex.GetTextureFileID and tex:GetTextureFileID()
-  if ok and (not tex.GetTextureFileID or (id and id ~= 0)) then
-    tex:SetAllPoints(base)
-    tex:SetAlpha(0.9)
-  else
-    tex:Hide()
+-- parchment page: plain colour fill, darker edges (gradient when the client has it) and a thin brown border; no Blizzard page art
+local function Fade(tex, orient, r, g, b, a1, a2)
+  tex:SetColorTexture(1, 1, 1, 1)
+  local ok = false
+  if CreateColor and tex.SetGradient then
+    ok = pcall(tex.SetGradient, tex, orient, CreateColor(r, g, b, a1), CreateColor(r, g, b, a2))
   end
+  if not ok then tex:SetColorTexture(r, g, b, (a1 + a2) / 4) end
+end
+local function Parchment(f, x, y, w, h)
+  local function Tex(layer, px, py, tw, th)
+    local t = f:CreateTexture(nil, layer)
+    t:SetPoint("TOPLEFT", f, "TOPLEFT", px, py)
+    t:SetSize(tw, th)
+    return t
+  end
+  local base = Tex("BACKGROUND", x, y, w, h)
+  base:SetColorTexture(0.93, 0.86, 0.70, 1)
+  local E = 26
+  Fade(Tex("BORDER", x, y, E, h), "HORIZONTAL", 0.45, 0.30, 0.12, 0.30, 0)
+  Fade(Tex("BORDER", x + w - E, y, E, h), "HORIZONTAL", 0.45, 0.30, 0.12, 0, 0.30)
+  Fade(Tex("BORDER", x, y, w, E), "VERTICAL", 0.45, 0.30, 0.12, 0, 0.30)
+  Fade(Tex("BORDER", x, y - h + E, w, E), "VERTICAL", 0.45, 0.30, 0.12, 0.30, 0)
+  local function Line(px, py, tw, th)
+    Tex("ARTWORK", px, py, tw, th):SetColorTexture(0.42, 0.27, 0.10, 1)
+  end
+  Line(x, y, w, 1) Line(x, y - h + 1, w, 1) Line(x, y, 1, h) Line(x + w - 1, y, 1, h)
   return base
 end
 
 local function Serif(fs, size, fallback)
   local ok, res = pcall(fs.SetFont, fs, "Fonts\\MORPHEUS.TTF", size, "")
   if not ok or res == false then fs:SetFontObject(fallback or "GameFontNormal") end
+end
+
+M.dropdowns = {}
+function M.CloseDropdowns() for _, dd in ipairs(M.dropdowns) do dd.Close() end end
+
+function M.DropdownKind()
+  if M.forceKind then return M.forceKind end
+  if MenuUtil and MenuUtil.CreateRadioMenu then return "modern" end
+  if UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton then return "classic" end
+  return "popup"
+end
+
+local function ShowTip(owner, title, text)
+  if not GameTooltip then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:SetText(title, 1, 0.82, 0)
+  if text and text ~= "" then GameTooltip:AddLine(text, 1, 1, 1, true) end
+  GameTooltip:Show()
+end
+local function HideTip() if GameTooltip then GameTooltip:Hide() end end
+
+-- def = { label, w, tip, options = function() -> { {value,text,desc} }, get = function() -> value, set = function(value) }
+-- Modern menu API when present, else UIDropDownMenu, else a plain popup list of buttons (always works).
+-- Returns dd with .button, .Update(), .Open(), .Close(), .kind; popup kind also has .popup and .popup.items.
+local function MakeDropdown(f, def, x, y)
+  local dd = { def = def }
+  local function CurrentText()
+    local v = def.get()
+    for _, o in ipairs(def.options()) do if o.value == v then return o.text end end
+    return ""
+  end
+  local function Pick(o) def.set(o.value) end
+  local kind = M.DropdownKind()
+  local b
+  if kind == "modern" then
+    local ok, frame = pcall(CreateFrame, "DropdownButton", nil, f, "WowStyle1DropdownTemplate")
+    if ok and frame and frame.SetupMenu then
+      b = frame
+      b:SetWidth(def.w)
+      b:SetupMenu(function(_, root)
+        for _, o in ipairs(def.options()) do
+          local el = root:CreateRadio(o.text, function() return def.get() == o.value end, function() Pick(o) end)
+          if el and el.SetTooltip then
+            el:SetTooltip(function(tt)
+              pcall(function()
+                if GameTooltip_SetTitle then GameTooltip_SetTitle(tt, o.text) else tt:SetText(o.text) end
+                tt:AddLine(o.desc, 1, 1, 1, true)
+              end)
+            end)
+          end
+        end
+      end)
+      dd.Update = function() if b.GenerateMenu then pcall(b.GenerateMenu, b) end end
+      dd.Close = function() if b.CloseMenu then pcall(b.CloseMenu, b) end end
+      dd.Open = function() if b.OpenMenu then pcall(b.OpenMenu, b) end end
+    else kind = UIDropDownMenu_Initialize and "classic" or "popup" end
+  end
+  if kind == "classic" and not b then
+    local ok, frame = pcall(CreateFrame, "Frame", "DuetRecipeBookDD" .. #M.dropdowns + 1, f, "UIDropDownMenuTemplate")
+    if ok and frame then
+      b = frame
+      UIDropDownMenu_SetWidth(b, def.w - 28)
+      UIDropDownMenu_Initialize(b, function()
+        local cur = def.get()
+        for _, o in ipairs(def.options()) do
+          local info = UIDropDownMenu_CreateInfo()
+          info.text, info.value, info.checked = o.text, o.value, (cur == o.value)
+          info.tooltipTitle, info.tooltipText, info.tooltipOnButton = o.text, o.desc, true
+          info.func = ns.Safe(function() Pick(o) end)
+          UIDropDownMenu_AddButton(info)
+        end
+      end)
+      dd.Update = function() UIDropDownMenu_SetText(b, CurrentText()) end
+      dd.Close = function() if CloseDropDownMenus then CloseDropDownMenus() end end
+      dd.Open = function() if ToggleDropDownMenu then ToggleDropDownMenu(1, nil, b, b, 14, 0) end end
+      y = y - 2 x = x - 17 -- the template has a left margin
+    else kind = "popup" end
+  end
+  if not b then
+    kind = "popup"
+    b = UI.Button(f, "", def.w, 22, function() if dd.popup and dd.popup:IsShown() then dd.Close() else dd.Open() end end)
+    b.arrow = b:CreateTexture(nil, "OVERLAY")
+    b.arrow:SetTexture("Interface\Buttons\UI-ScrollBar-ScrollDownButton-Up")
+    b.arrow:SetSize(18, 18)
+    b.arrow:SetPoint("RIGHT", -2, -1)
+    local pop = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    pop:SetFrameStrata("FULLSCREEN_DIALOG")
+    pop:SetFrameLevel(100)
+    pop:SetClampedToScreen(true)
+    pop:EnableMouse(true)
+    pop:SetBackdrop({ bgFile = "Interface\Buttons\WHITE8X8", edgeFile = "Interface\Tooltips\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 14,
+                      insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    pop:SetBackdropColor(0.08, 0.05, 0.03, 0.97)
+    pop:SetBackdropBorderColor(0.7, 0.55, 0.25, 1)
+    pop:Hide()
+    local catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetFrameLevel(99)
+    catcher:SetScript("OnClick", function() dd.Close() end)
+    catcher:Hide()
+    pop.catcher = catcher
+    pop.items = {}
+    dd.popup = pop
+    local IH, PWD = 34, math.max(def.w, 250)
+    pop:SetSize(PWD, 8 + IH * #def.options())
+    for i = 1, #def.options() do
+      local it = CreateFrame("Button", nil, pop)
+      it:SetSize(PWD - 8, IH - 2)
+      it:SetPoint("TOPLEFT", pop, "TOPLEFT", 4, -4 - (i - 1) * IH)
+      it.t1 = it:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      it.t1:SetPoint("TOPLEFT", 8, -3)
+      it.t1:SetJustifyH("LEFT")
+      it.t2 = it:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      it.t2:SetPoint("TOPLEFT", 8, -17)
+      it.t2:SetWidth(PWD - 24)
+      it.t2:SetJustifyH("LEFT")
+      if it.SetHighlightTexture then it:SetHighlightTexture("Interface\QuestFrame\UI-QuestTitleHighlight") end
+      it:SetScript("OnClick", ns.Safe(function(self) dd.Close() if self.opt then Pick(self.opt) end end))
+      pop.items[i] = it
+    end
+    dd.Update = function()
+      b:SetText(CurrentText())
+    end
+    dd.Close = function()
+      pop:Hide() catcher:Hide()
+    end
+    dd.Open = function()
+      M.CloseDropdowns()
+      local cur = def.get()
+      for i, o in ipairs(def.options()) do
+        local it = pop.items[i]
+        it.opt = o
+        it.t1:SetText((cur == o.value and "|cffffd100" or "|cffffffff") .. o.text .. "|r")
+        it.t2:SetText(o.desc)
+      end
+      pop:ClearAllPoints()
+      pop:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
+      catcher:Show() pop:Show()
+    end
+  end
+  dd.kind, dd.button = kind, b
+  b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+  local lbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  lbl:SetPoint("BOTTOMLEFT", b, "TOPLEFT", kind == "classic" and 17 or 2, 1)
+  lbl:SetText(def.label)
+  lbl:SetTextColor(0.25, 0.15, 0.06)
+  dd.labelFs = lbl
+  local function OnEnter(self) ShowTip(self, def.label, def.tip) end
+  if kind == "popup" then
+    b:SetScript("OnEnter", ns.Safe(OnEnter))
+    b:SetScript("OnLeave", HideTip)
+  elseif b.HookScript then
+    b:HookScript("OnEnter", ns.Safe(OnEnter))
+    b:HookScript("OnLeave", HideTip)
+  end
+  M.dropdowns[#M.dropdowns + 1] = dd
+  dd.Update()
+  return dd
 end
 
 local PW, PH = 350, 428         -- one page
@@ -982,8 +1303,8 @@ local function BuildUI()
   Serif(f.title, 18)
   f.title:SetTextColor(1, 0.82, 0.2)
 
-  Parchment(f, LX, PY, PW, PH, "Interface\\Spellbook\\Spellbook-Page-1")
-  Parchment(f, RX, PY, PW, PH, "Interface\\Spellbook\\Spellbook-Page-2")
+  Parchment(f, LX, PY, PW, PH)
+  Parchment(f, RX, PY, PW, PH)
   local spine = f:CreateTexture(nil, "ARTWORK")
   spine:SetColorTexture(0.25, 0.14, 0.07, 0.9)
   spine:SetPoint("TOPLEFT", f, "TOPLEFT", LX + PW, PY)
@@ -1039,6 +1360,9 @@ local function BuildUI()
         b.label:SetText((sel and "|cffffd100" or "|cffe8d8b0") .. d.label .. "|r")
         if sel then b.bg:SetColorTexture(0.60, 0.45, 0.22, 1) else b.bg:SetColorTexture(0.30, 0.17, 0.09, 1) end
         b.star:SetShown(d.star and true or false)
+        b.icon:SetAlpha(d.own and 1 or 0.4)
+        if not d.own and not sel then b.label:SetText("|cff8a8070" .. d.label .. "|r") end
+        b:SetAlpha(d.own and 1 or 0.7)
         b:Show()
       else
         b:Hide()
@@ -1059,55 +1383,73 @@ local function BuildUI()
   lbl:SetText("Search")
   ink(lbl)
   f.search = CreateFrame("EditBox", "DuetRecipeBookSearch", f, "InputBoxTemplate")
-  f.search:SetSize(190, 18)
+  f.search:SetSize(224, 18)
   f.search:SetPoint("TOPLEFT", LX + 70, PY - 10)
   f.search:SetAutoFocus(false)
   f.search:SetMaxLetters(40)
   f.search:SetScript("OnTextChanged", ns.Safe(function(self)
     local t = self:GetText() or ""
-    if t ~= S.search then S.search = t S.offset = 0 M.Refresh() end
+    if f.clearBtn then f.clearBtn:SetShown(t ~= "") end
+    M.QueueSearch(t)
   end))
   f.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  f.known = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-  f.known:SetSize(22, 22)
-  f.known:SetPoint("TOPLEFT", LX + 262, PY - 8)
-  f.known:SetScript("OnClick", ns.Safe(function(self) M.SetShowKnown(self:GetChecked() and true or false) end))
-  local kl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  kl:SetPoint("LEFT", f.known, "RIGHT", 0, 0)
-  kl:SetText("Show known")
-  ink(kl)
-  f.modeBtn = UI.Button(f, "Filter: Missing", 150, 20, function() S.mode = Cycle(M.MODES, S.mode, 1) S.offset = 0 M.Refresh() end)
-  f.modeBtn:SetPoint("TOPLEFT", LX + 14, PY - 38)
-  f.srcBtn = UI.Button(f, "Source: Any", 150, 20, function()
-    local nxt = Cycle(SRC_CYCLE, S.src or "any", 1)
-    S.src = nxt ~= "any" and nxt or nil
-    S.offset = 0
-    M.Refresh()
-  end)
-  f.srcBtn:SetPoint("TOPLEFT", LX + 172, PY - 38)
+  f.clearBtn = CreateFrame("Button", nil, f)
+  f.clearBtn:SetSize(18, 18)
+  f.clearBtn:SetPoint("LEFT", f.search, "RIGHT", 4, 0)
+  f.clearBtn.text = f.clearBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.clearBtn.text:SetPoint("CENTER", 0, 0)
+  f.clearBtn.text:SetText("x")
+  f.clearBtn.text:SetTextColor(0.5, 0.1, 0.1)
+  if f.clearBtn.SetHighlightTexture then f.clearBtn:SetHighlightTexture("Interface\Buttons\UI-Common-MouseHilight") end
+  f.clearBtn:SetScript("OnClick", ns.Safe(function() f.search:ClearFocus() M.SetSearch("") end))
+  f.clearBtn:SetScript("OnEnter", function(self) ShowTip(self, "Clear search") end)
+  f.clearBtn:SetScript("OnLeave", HideTip)
+  f.clearBtn:Hide()
+
+  f.showDD = MakeDropdown(f, { label = "Show", w = 150, tip = "Choose which recipes the book lists: the ones you are missing, or the ones you, your partner or your alts know.",
+    options = ModeOptions, get = function() return S.mode end, set = function(v) M.SetMode(v) end }, LX + 14, PY - 46)
+  f.srcDD = MakeDropdown(f, { label = "Source", w = 150, tip = "Only list recipes that come from one kind of source, such as a trainer or a vendor.",
+    options = SourceOptions, get = function() return S.src or "any" end, set = function(v) M.SetSource(v) end }, LX + 172, PY - 46)
+  f.allProfs = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  f.allProfs:SetSize(22, 22)
+  f.allProfs:SetPoint("TOPLEFT", LX + 10, PY - 70)
+  f.allProfs:SetScript("OnClick", ns.Safe(function(self) M.SetShowAll(self:GetChecked() and true or false) end))
+  local al = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  al:SetPoint("LEFT", f.allProfs, "RIGHT", 0, 0)
+  al:SetText("Show all professions")
+  ink(al)
 
   f.hint = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.hint:SetPoint("TOPLEFT", LX + 14, PY - 62)
+  f.hint:SetPoint("TOPLEFT", LX + 14, PY - 94)
   f.hint:SetWidth(PW - 28)
+  f.hint:SetHeight(28)
+  if f.hint.SetMaxLines then f.hint:SetMaxLines(2) end
   f.hint:SetJustifyH("LEFT")
+  f.summary = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.summary:SetPoint("TOPLEFT", RX + 14, PY - 12)
+  f.summary:SetWidth(PW - 28)
+  f.summary:SetHeight(44)
+  if f.summary.SetMaxLines then f.summary:SetMaxLines(3) end
+  if f.summary.SetJustifyV then f.summary:SetJustifyV("TOP") end
+  f.summary:SetJustifyH("LEFT")
   f.status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  f.status:SetPoint("TOPLEFT", RX + 14, PY - 14)
+  f.status:SetPoint("TOPLEFT", RX + 14, PY - 80)
   f.status:SetWidth(PW - 28)
   f.status:SetJustifyH("LEFT")
   f.empty = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.empty:SetPoint("TOPLEFT", LX + 14, PY - 150)
+  f.empty:SetPoint("TOPLEFT", LX + 14, PY - 190)
   f.empty:SetWidth(PW - 28)
   f.empty:SetJustifyH("CENTER")
 
   f.rows = {}
-  local RH = 44
+  local RH = 49
   for i = 1, SPREAD do
     local left = i <= PER_PAGE
     local k = left and i or i - PER_PAGE
     local row = CreateFrame("Button", nil, f)
-    row:SetSize(PW - 28, RH - 2)
-    row:SetPoint("TOPLEFT", f, "TOPLEFT", (left and LX or RX) + 14, PY - 84 - (k - 1) * RH)
+    row:SetSize(PW - 28, RH - 1)
+    row:SetPoint("TOPLEFT", f, "TOPLEFT", (left and LX or RX) + 14, PY - 124 - (k - 1) * RH)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(34, 34)
     row.icon:SetPoint("TOPLEFT", 0, -3)
@@ -1122,17 +1464,20 @@ local function BuildUI()
     row.skill:SetJustifyH("RIGHT")
     row.srcIcon = row:CreateTexture(nil, "ARTWORK")
     row.srcIcon:SetSize(12, 12)
-    row.srcIcon:SetPoint("TOPLEFT", 42, -19)
+    row.srcIcon:SetPoint("TOPLEFT", 42, -16)
     row.src = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.src:SetPoint("TOPLEFT", 58, -18)
+    row.src:SetPoint("TOPLEFT", 58, -15)
     row.src:SetWidth(PW - 28 - 60)
+    row.src:SetHeight(23)
+    if row.src.SetMaxLines then row.src:SetMaxLines(2) end
+    if row.src.SetJustifyV then row.src:SetJustifyV("TOP") end
     row.src:SetJustifyH("LEFT")
     row.src:SetTextColor(0.22, 0.14, 0.06)
     row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.who:SetPoint("TOPLEFT", 42, -31)
+    row.who:SetPoint("TOPLEFT", 42, -37)
     row.who:SetWidth(PW - 28 - 44)
     row.who:SetJustifyH("LEFT")
-    if row.name.SetWordWrap then row.name:SetWordWrap(false) row.src:SetWordWrap(false) row.who:SetWordWrap(false) end
+    if row.name.SetWordWrap then row.name:SetWordWrap(false) row.src:SetWordWrap(true) row.who:SetWordWrap(false) end
     if row.SetHighlightTexture then row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") end
     row:SetScript("OnEnter", ns.Safe(function(self) Tooltip(self) end))
     row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1155,8 +1500,24 @@ local function BuildUI()
   f.prev:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", LX + 12, 36)
   f.next = UI.Button(f, "Next page >", 90, 20, function() M.TurnPage(1) end)
   f.next:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", RX + PW - 12, 36)
+  f.progress = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.progress:SetPoint("BOTTOM", f, "BOTTOMLEFT", LX + PW + (RX - LX - PW) / 2, 42)
+  f.progress:SetTextColor(1, 0.82, 0.2)
+  f.trackH = 6 * RH
+  f.track = f:CreateTexture(nil, "ARTWORK")
+  f.track:SetColorTexture(0.25, 0.14, 0.07, 0.25)
+  f.track:SetSize(3, f.trackH)
+  f.track:SetPoint("TOPLEFT", f, "TOPLEFT", RX + PW - 8, PY - 124)
+  f.thumb = f:CreateTexture(nil, "OVERLAY")
+  f.thumb:SetColorTexture(0.45, 0.28, 0.10, 0.9)
+  f.thumb:SetSize(3, 30)
   f:EnableMouseWheel(true)
-  f:SetScript("OnMouseWheel", ns.Safe(function(_, delta) M.TurnPage(delta > 0 and -1 or 1) end))
+  -- wheel: one entry per notch (shift or ctrl: a whole spread); the two pages scroll as one list
+  f:SetScript("OnMouseWheel", ns.Safe(function(_, delta)
+    local dir = delta > 0 and -1 or 1
+    if (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then M.TurnPage(dir) else M.Scroll(dir) end
+  end))
+  f:SetScript("OnHide", function() M.CloseDropdowns() end)
 
   f.credit = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   f.credit:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
@@ -1168,6 +1529,7 @@ end
 function M.Open(text)
   if not M.frame then return end
   M.Index()
+  M.InvalidateKnown()
   text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if text ~= "" then
     local pi = M.ProfIndexByName(text)
@@ -1207,16 +1569,21 @@ local function Later(key, fn, delay)
 end
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", ns.Safe(function(_, event)
+  if event == "TRADE_SKILL_UPDATE" then M.InvalidateKnown() end
   if event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" then Later("ts", M.ScanTradeSkill)
   elseif event == "CRAFT_SHOW" or event == "CRAFT_UPDATE" then Later("cr", M.ScanCraft)
   elseif event == "TRAINER_SHOW" or event == "TRAINER_UPDATE" then Later("tr", M.ScanTrainer)
   elseif event == "MERCHANT_SHOW" or event == "MERCHANT_UPDATE" then Later("me", M.ScanMerchant)
-  elseif event == "GET_ITEM_INFO_RECEIVED" then
+  elseif event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" or event == "SPELL_DATA_LOAD_RESULT" then
     if M.frame and M.frame:IsShown() then Later("gi", function() nameCache = {} M.Refresh() end, 1) end
+  elseif event == "SPELLS_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "NEW_RECIPE_LEARNED" or event == "SKILL_LINES_CHANGED" then
+    M.InvalidateKnown()
+    if M.frame and M.frame:IsShown() then Later("kn", function() M.Refresh() end, 0.5) end
   end
 end))
 for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "CRAFT_SHOW", "CRAFT_UPDATE", "TRAINER_SHOW", "TRAINER_UPDATE",
-                     "MERCHANT_SHOW", "MERCHANT_UPDATE", "GET_ITEM_INFO_RECEIVED" }) do pcall(ev.RegisterEvent, ev, e) end
+                     "MERCHANT_SHOW", "MERCHANT_UPDATE", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT",
+                     "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
 M._ev = ev
 
 table.insert(ns.onLoad, function()

@@ -1,5 +1,17 @@
 # Duet Forever – changelog
 
+## 0.5.1 (2026-12-09) – recipe book fixes
+- Recipe book pages are now a plain parchment fill with soft darker edges and a thin brown border (no more smeared or stretched Blizzard page art).
+- Known recipes: a recipe counts as known when the game says you know its spell (IsPlayerSpell), cached and refreshed on SPELLS_CHANGED, LEARNED_SPELL_IN_TAB, NEW_RECIPE_LEARNED and TRADE_SKILL_UPDATE; starter recipes ("Learned automatically") are known when you have the profession. The trade window scan stays.
+- Names: spell name first, then item name; uncached items are requested and the page refreshes when the data arrives. The "Recipe <id>" placeholder is never cached.
+- Your professions are detected from the profession spell ranks (Apprentice to Artisan), GetProfessions and the skill lines (case-insensitive, headers included), cached until SKILL_LINES_CHANGED. Tailoring and friends get their star.
+- The book opens on your first profession; the All tab lists only your professions unless "Show all professions" is ticked; other professions' bookmarks are greyed.
+- Locations wrap to two lines instead of being cut with "..."; 6 entries per page (12 per spread).
+- Filters are real dropdowns now (modern menu API, else UIDropDownMenu, else a plain popup list) with a label above and the current choice as text: Show (Missing, Known by me, Known by partner, Known by my alts, Everything) and Source (Any, Trainer, Vendor, Drop, Quest, Reputation, World), each option with a one-line description and a tooltip. The "Show known" checkbox is gone (use Show); "Show all professions" stays.
+- New summary line on the right page, e.g. "Showing: Tailoring recipes you do not know yet, from any source (37)", updated on every change.
+- Smooth scrolling: the mouse wheel moves one entry at a time and the two pages are one continuous list (shift/ctrl+wheel and Prev/Next turn a whole spread); "Page 2 of 7" plus a thin scroll bar; clamped at both ends; back to the top when the filter, tab or search changes, position kept when item data arrives.
+- Search filters as you type (throttled to 0.2 s), Escape leaves the box, new "x" button clears it.
+
 ## 0.5.0 (2026-12-09) – recipe book
 - Fix: the seal timer showed NO SEAL although a seal was up (the aura check wiped the timer when it could not match the aura). Any "Seal of ..." spell now counts, including Forever's Seal of Fury and all ranks. New /duet sealdebug prints casts and auras.
 - New recipe book: /duet book [search or profession] (aliases: recipes, ksiega), also the "Open recipe book" button in the options. Every vanilla recipe of Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Cooking, First Aid and Mining (smelting): skill, where to get it (trainer, vendor, reputation, quest, drop, world) with NPC and zone, and who knows it (you, your partner, your alts). Names come from the game, so they follow your language.

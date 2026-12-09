@@ -92,8 +92,11 @@ local ks = A.ns.DB().recipesKnown["Levv-Realm"]
 check(ks and ks.Alchemy and ks.Alchemy[2329] and ks.Alchemy[2330] and ks.Alchemy[88001], "known recipes stored per character and profession")
 check(A.ns.DB().recipesLearned[88001] and A.ns.DB().recipesLearned[88001].src == "U", "recipe missing from RecipeData is added to recipesLearned")
 local mine, miss = Bk.Filter(1, "", "mine", nil), Bk.Filter(1, "", "missing", nil)
-check(#mine == 3, "known by me filter (" .. #mine .. ")")
-check(#miss == #Bk.Filter(1, "", "all", nil) - 3, "missing filter is the rest")
+local starters = 0
+for _, rec in ipairs(Bk.Filter(1, "", "all", nil)) do if Bk.IsStarter(rec) and not (rec.spell == 2329 or rec.spell == 2330) then starters = starters + 1 end end
+check(starters > 0, "Alchemy has starter recipes (" .. starters .. ")")
+check(#mine == 3 + starters, "known by me filter: scanned + starter recipes (" .. #mine .. ")")
+check(#miss == #Bk.Filter(1, "", "all", nil) - 3 - starters, "missing filter is the rest")
 -- an alt on the same account
 A.ns.DB().recipesKnown["Bank-Realm"] = { Alchemy = { [2331] = true } }
 check(#Bk.Filter(1, "", "alts", nil) == 1 and Bk.Filter(1, "", "alts", nil)[1].spell == 2331, "known by alts filter")
@@ -194,22 +197,47 @@ check(bf.shown and bf.rows[1].rec ~= nil, "/duet book opens a filled list")
 check(Bk.state.prof == 1, "first opening starts on the character's own profession (Alchemy)")
 local anyKnown = false
 for _, rec in ipairs(Bk.state.list) do if (Bk.Who(rec)) then anyKnown = true end end
-check(not anyKnown and #Bk.state.list == #Bk.Filter(1, "", "all", nil) - 4, "default view lists only recipes I do not know")
+check(not anyKnown and #Bk.state.list == #Bk.Filter(1, "", "all", nil) - 4 - starters, "default view lists only recipes I do not know")
 check(bf.rows[1].name.text:find("|cff", 1, true) and bf.rows[1].src.text ~= "" and bf.rows[1].skill.text:find("Skill", 1, true), "rows have a coloured name, skill and a source text")
 check(bf.title.text == "Recipe Book - Alchemy", "title names the profession")
--- show known toggle
-bf.known.GetChecked = function() return true end
-bf.known.scripts.OnClick(bf.known)
-check(Bk.state.mode == "all" and #Bk.state.list == #Bk.Filter(1, "", "all", nil), "Show known toggle adds the known recipes")
-bf.known.GetChecked = function() return false end
-bf.known.scripts.OnClick(bf.known)
-check(Bk.state.mode == "missing" and #Bk.state.list == #Bk.Filter(1, "", "missing", nil), "Show known off again hides them")
+-- dropdowns (no MenuUtil / UIDropDownMenu in the test client: the plain popup list)
+check(rawget(bf, "known") == nil and rawget(bf, "modeBtn") == nil and rawget(bf, "srcBtn") == nil, "old Show known checkbox and cycling buttons are gone")
+local sd, cd = bf.showDD, bf.srcDD
+check(sd and cd and sd.kind == "popup" and Bk.DropdownKind() == "popup", "popup fallback is used without the menu APIs")
+check(sd.button.text == "Missing" and cd.button.text == "Any" and sd.labelFs.text == "Show" and cd.labelFs.text == "Source", "dropdowns show label and current choice")
+check(not sd.popup:IsShown(), "popup starts closed")
+sd.button.scripts.OnClick(sd.button)
+check(sd.popup:IsShown() and sd.popup.catcher:IsShown() and #sd.popup.items == 5, "clicking the button opens the Show list (5 options)")
+check(sd.popup.items[3].t1.text:find("Known by partner", 1, true) and sd.popup.items[3].t2.text == "Julcia can craft it for you", "partner option has a grey description with the name")
+check(sd.popup.items[1].t2.text == "Recipes you do not know yet" and sd.popup.items[5].t1.text:find("Everything", 1, true), "Show options and descriptions")
+sd.popup.items[5].scripts.OnClick(sd.popup.items[5])
+check(Bk.state.mode == "all" and #Bk.state.list == #Bk.Filter(1, "", "all", nil) and sd.button.text == "Everything" and not sd.popup:IsShown(), "choosing Everything lists known recipes, updates the text and closes")
+check(bf.summary.text:find("Showing: Alchemy recipes, from any source (" .. #Bk.state.list .. ")", 1, true), "summary line for Everything: " .. bf.summary.text)
+sd.button.scripts.OnClick(sd.button)
+sd.popup.items[1].scripts.OnClick(sd.popup.items[1])
+check(Bk.state.mode == "missing" and #Bk.state.list == #Bk.Filter(1, "", "missing", nil), "choosing Missing hides them again")
+check(Bk.SummaryText() == "Showing: Alchemy recipes you do not know yet, from any source (" .. #Bk.state.list .. ")", "summary: " .. Bk.SummaryText())
+cd.button.scripts.OnClick(cd.button)
+check(cd.popup.items[2].t1.text:find("Trainer", 1, true) and cd.popup.items[7].t1.text:find("World", 1, true) and not cd.popup.items[8], "Source list: Any, Trainer ... World")
+cd.popup.items[2].scripts.OnClick(cd.popup.items[2])
+check(Bk.state.src == "T" and cd.button.text == "Trainer" and bf.summary.text:find("from trainers (", 1, true), "Source dropdown filters and updates the summary")
+Bk.SetSource(nil)
+check(cd.button.text == "Any" and Bk.state.src == nil, "Source back to Any")
+sd.button.scripts.OnClick(sd.button) cd.button.scripts.OnClick(cd.button)
+check(not sd.popup:IsShown() and cd.popup:IsShown(), "opening one list closes the other")
+cd.popup.catcher.scripts.OnClick(cd.popup.catcher)
+check(not cd.popup:IsShown(), "clicking outside closes the list")
+bf.search.text = "lion" bf.search.GetText = function(self) return self.text end
+Bk.SetSearch("lion")
+check(Bk.SummaryText():find(', matching "lion" (', 1, true), "summary mentions the search")
+Bk.SetSearch("")
 -- who knows it (partner / alt) is shown in green on the entry
 local bank = Bk.Index().bySpell[2331]
 check(Bk.WhoLine(bank) == "You, Bank know it", "alt known line (" .. tostring(Bk.WhoLine(bank)) .. ")")
 -- hint when a profession was never scanned
 A.env.GetProfessions = function() return 1, 2 end
 A.env.GetProfessionInfo = function(i) return i == 1 and "Alchemy" or "Blacksmithing" end
+Bk.InvalidateKnown()
 -- bookmarks: own professions first
 local order = Bk.TabOrder()
 check(order[1].key == "all" and order[2].key == "Alchemy" and order[2].star and order[3].key == "Blacksmithing" and order[3].star, "own professions come first with a star")
@@ -227,26 +255,27 @@ check(bf.hint.text == "", "no hint on a scanned page")
 Bk.SetProfession("all")
 Bk.Refresh()
 local pg, pages, cnt = Bk.PageInfo()
-check(pg == 1 and pages == math.ceil(cnt / 14) and pages > 1, "paging: pages (" .. pages .. ")")
-check(#bf.rows == 14 and bf.rows[14].rec ~= nil and bf.pageL.text == "1" and bf.pageR.text == "2", "a spread shows 14 recipes and page numbers 1-2")
+check(pg == 1 and pages == math.ceil(cnt / 12) and pages > 1, "paging: pages (" .. pages .. ")")
+check(#bf.rows == 12 and bf.rows[12].rec ~= nil and bf.pageL.text == "1" and bf.pageR.text == "2", "a spread shows 12 recipes and page numbers 1-2")
+check(bf.progress.text == "Page 1 of " .. pages, "progress text: " .. bf.progress.text)
 local first = bf.rows[1].rec
-check(Bk.TurnPage(1) and Bk.state.offset == 14 and bf.rows[1].rec ~= first and bf.pageL.text == "3" and bf.pageR.text == "4", "next page turns to pages 3-4")
+check(Bk.TurnPage(1) and Bk.state.offset == 12 and bf.rows[1].rec ~= first and bf.pageL.text == "3" and bf.pageR.text == "4", "next page turns to pages 3-4")
 check(Bk.TurnPage(-1) and Bk.state.offset == 0 and not Bk.TurnPage(-1), "prev page returns; cannot go below the first")
 bf.next.scripts.OnClick(bf.next)
-check(Bk.state.offset == 14, "Next button turns the page")
+check(Bk.state.offset == 12, "Next button turns the page")
 bf.prev.scripts.OnClick(bf.prev)
 check(Bk.state.offset == 0, "Prev button turns back")
-Bk.state.offset = 14 * (pages + 5)
+Bk.state.offset = 12 * (pages + 5)
 Bk.Refresh()
-check(Bk.state.offset == (pages - 1) * 14, "offset is clamped to the last page")
+check(Bk.state.offset == cnt - 12 and bf.rows[12].rec == Bk.state.list[cnt] and bf.progress.text == "Page " .. pages .. " of " .. pages, "offset is clamped so the last entry ends the list")
 Bk.state.offset = 0
 A.slash("book")
 check(not bf.shown, "/duet book again closes it")
 A.slash("recipes lion")
 check(bf.shown and Bk.state.search == "lion" and Bk.state.prof == 0 and #Bk.state.list == 0, "/duet recipes <text> opens with the search applied (known recipes are hidden by default)")
-Bk.SetShowKnown(true)
+Bk.SetMode("all")
 check(Bk.state.list[1] and Bk.state.list[1].spell == 2329 and bf.rows[1].rec.spell == 2329, "with Show known the searched recipe is listed")
-Bk.SetShowKnown(false)
+Bk.SetMode("missing")
 A.slash("ksiega alchemy")
 check(Bk.state.prof == 1 and Bk.state.search == "", "/duet ksiega <profession> selects the tab")
 A.slash("book blacksmithing")
@@ -257,24 +286,60 @@ check(tb.def and tb.def.key == "Alchemy", "first bookmark after All is my profes
 tb.scripts.OnClick(tb)
 check(Bk.state.prof == 1, "clicking a bookmark selects the profession")
 -- controls
-bf.modeBtn.scripts.OnClick(bf.modeBtn)
-check(Bk.state.mode == "mine" and bf.modeBtn.text == "Filter: Known by me", "filter button cycles")
-bf.modeBtn.scripts.OnClick(bf.modeBtn)
-check(Bk.state.mode == "partner", "filter button cycles again")
-Bk.state.mode = "missing"
-bf.srcBtn.scripts.OnClick(bf.srcBtn)
-check(Bk.state.src == "T" and bf.srcBtn.text == "Source: Trainer", "source button cycles")
-Bk.state.src = nil
+Bk.SetMode("mine")
+check(Bk.state.mode == "mine" and sd.button.text == "Known by me", "Show dropdown: Known by me")
+Bk.SetMode("partner")
+check(Bk.state.mode == "partner" and sd.button.text == "Known by partner", "Show dropdown: Known by partner")
+Bk.SetMode("bogus")
+check(Bk.state.mode == "partner", "unknown mode is ignored")
+Bk.SetMode("missing")
+-- search typing is throttled (0.2 s) and filters as you type
+local t0 = #Bk.state.list
 bf.search.text = "plans"
-bf.search.GetText = function(self) return self.text end
 bf.search.scripts.OnTextChanged(bf.search)
-check(Bk.state.search == "plans", "typing in the search box filters")
-Bk.state.search, Bk.state.prof = "", 0
+check(Bk.state.search == "" and bf.clearBtn.shown, "typing does not filter instantly; the x button appears")
+bf.search.text = "plan"
+bf.search.scripts.OnTextChanged(bf.search)
+tick(0.3, { A, B })
+check(Bk.state.search == "plan" and #Bk.state.list <= t0 and bf.summary.text:find('matching "plan"', 1, true), "after 0.2 s the latest text filters")
+bf.clearBtn.scripts.OnClick(bf.clearBtn)
+check(Bk.state.search == "" and bf.search.text == "" and not bf.clearBtn.shown and #Bk.state.list == t0, "x clears the search")
+check(bf.search.scripts.OnEscapePressed ~= nil, "Escape handler present")
+local cleared = false
+bf.search.ClearFocus = function() cleared = true end
+bf.search.scripts.OnEscapePressed(bf.search)
+check(cleared, "Escape clears focus")
+Bk.state.search, Bk.state.prof, Bk.state.mode, Bk.state.src = "", 0, "all", nil
 Bk.Refresh()
+-- wheel: one entry at a time, the two pages are one continuous list
+local nL = #Bk.state.list
 bf.scripts.OnMouseWheel(bf, -1)
-check(Bk.state.offset == 14, "mouse wheel turns the page")
-bf.scripts.OnMouseWheel(bf, 1) bf.scripts.OnMouseWheel(bf, 1)
-check(Bk.state.offset == 0, "page offset never goes below zero")
+check(Bk.state.offset == 1 and bf.rows[1].rec == Bk.state.list[2] and bf.rows[7].rec == Bk.state.list[8] and bf.rows[12].rec == Bk.state.list[13], "wheel down moves by one entry across both pages")
+bf.scripts.OnMouseWheel(bf, -1)
+check(Bk.state.offset == 2 and bf.progress.text == "Page 1 of " .. math.ceil(nL / 12), "wheel again: offset 2, progress " .. bf.progress.text)
+bf.scripts.OnMouseWheel(bf, 1) bf.scripts.OnMouseWheel(bf, 1) bf.scripts.OnMouseWheel(bf, 1)
+check(Bk.state.offset == 0, "wheel never goes above the top")
+for _ = 1, nL + 5 do bf.scripts.OnMouseWheel(bf, -1) end
+check(Bk.state.offset == nL - 12 and bf.rows[12].rec == Bk.state.list[nL] and bf.progress.text == "Page " .. math.ceil(nL / 12) .. " of " .. math.ceil(nL / 12), "wheel clamps at the end (last entry on the last row)")
+Bk.TurnPage(-1)
+check(Bk.state.offset == nL - 24, "Prev still turns a whole spread")
+-- reset to the top on filter / tab / search changes; refresh keeps the position
+Bk.state.offset = 5
+Bk.Refresh()
+check(Bk.state.offset == 5, "refresh from item data keeps the scroll position")
+Bk.SetMode("missing")
+check(Bk.state.offset == 0, "changing Show resets to the top")
+Bk.state.offset = 5 Bk.SetSource("V")
+check(Bk.state.offset == 0, "changing Source resets to the top")
+Bk.SetSource(nil)
+Bk.state.offset = 5 Bk.SetProfession("Blacksmithing")
+check(Bk.state.offset == 0, "changing the tab resets to the top")
+Bk.SetProfession("all")
+Bk.state.offset = 5 Bk.SetSearch("potion")
+check(Bk.state.offset == 0, "changing the search resets to the top")
+Bk.SetSearch("")
+Bk.state.mode = "missing"
+Bk.Refresh()
 -- tooltip + shift-click
 local row = bf.rows[1]
 row.scripts.OnEnter(row)
@@ -295,6 +360,116 @@ bf.shown = false
 O.bookBtn.scripts.OnClick(O.bookBtn)
 check(bf.shown, "options button opens the book")
 check(A.env.DuetForeverDB.recipesLearned ~= nil and A.env.DuetForeverDB.recipesKnown ~= nil, "saved variables tables exist")
+
+-- 8. v0.5.1: IsPlayerSpell, starter recipes, names, own professions, default tab, show all --------------------------
+do
+  local ix = Bk.Index()
+  local plain -- a non-starter Alchemy recipe nobody scanned
+  for _, rec in ipairs(ix.list[1]) do
+    if not Bk.IsStarter(rec) and not rec.learned and not (A.ns.DB().recipesKnown["Levv-Realm"].Alchemy[rec.spell]) and rec.spell ~= 2331 then plain = rec break end
+  end
+  A.env.GetProfessions = function() return end
+  A.env.GetProfessionInfo = nil
+  Bk.InvalidateKnown()
+  check(not (Bk.Who(plain)), "unknown recipe is missing before IsPlayerSpell says otherwise")
+  A.env.IsPlayerSpell = function(id) return id == plain.spell end
+  Bk.InvalidateKnown()
+  check((Bk.Who(plain)), "IsPlayerSpell(craft spell) makes a recipe known")
+  local still = false
+  for _, rec in ipairs(Bk.Filter(1, "", "missing", nil)) do if rec == plain then still = true end end
+  check(not still, "IsPlayerSpell-known recipe is not in the missing list")
+  A.env.IsPlayerSpell = function() error("boom") end
+  Bk.InvalidateKnown()
+  check(not (Bk.Who(plain)), "a failing IsPlayerSpell is ignored (pcall)")
+  A.env.IsPlayerSpell = function() return false end
+  Bk.InvalidateKnown()
+  -- starter recipes: known when the character has the profession
+  local starter = ix.bySpell[2330]
+  check(Bk.IsStarter(starter), "Minor Healing Potion is a starter recipe")
+  local bsStarter, taiStarter
+  for _, rec in ipairs(ix.list[2]) do if Bk.IsStarter(rec) then bsStarter = rec break end end
+  for _, rec in ipairs(ix.list[6]) do if Bk.IsStarter(rec) then taiStarter = rec break end end
+  check(bsStarter and taiStarter, "Blacksmithing and Tailoring have starter recipes")
+  check(not (Bk.Who(bsStarter)), "starter recipe of a profession the character lacks is not known")
+  -- OwnProfs through the profession spell ids (any rank)
+  A.env.IsPlayerSpell = function(id) return id == 2019 or id == 3909 or id == 7413 end
+  Bk.InvalidateKnown()
+  local own = Bk.OwnProfs()
+  check(own[6] and own[3] and not own[2], "OwnProfs: Tailoring (rank 2) and Enchanting (rank 3) from profession spell ids")
+  check(own[1], "OwnProfs: Alchemy still comes from the scanned list")
+  A.env.IsPlayerSpell = function(id) return id == 3100 or id == 3909 or id == 7413 end
+  Bk.InvalidateKnown()
+  own = Bk.OwnProfs()
+  check(own[2] and own[6] and own[3], "OwnProfs: Blacksmithing rank id")
+  check((Bk.Who(bsStarter)) and (Bk.Who(taiStarter)), "starter recipes count as known once the profession is owned")
+  local oKeys = Bk.TabOrder()
+  check(oKeys[2].star and oKeys[3].star and oKeys[4].star and oKeys[5].star and not oKeys[6].star, "tab order: four own professions starred")
+  -- skill lines with a differently cased name and a header row
+  A.env.IsPlayerSpell = function() return false end
+  A.env.GetNumSkillLines = function() return 3 end
+  A.env.GetSkillLineInfo = function(i) if i == 1 then return "Professions", true end if i == 2 then return "tailoring", false end return "Cooking", false end
+  Bk.InvalidateKnown()
+  own = Bk.OwnProfs()
+  check(own[6] and own[7], "OwnProfs: skill lines are matched case-insensitively")
+  A.env.GetNumSkillLines = nil
+  -- the cache is kept until SKILL_LINES_CHANGED
+  A.env.IsPlayerSpell = function(id) return id == 2108 end
+  check(not Bk.OwnProfs()[5], "OwnProfs is cached")
+  Bk._ev.scripts.OnEvent(Bk._ev, "SKILL_LINES_CHANGED")
+  check(Bk.OwnProfs()[5], "SKILL_LINES_CHANGED recomputes it")
+  A.env.IsPlayerSpell = function(id) return id == 2331 end
+  Bk._ev.scripts.OnEvent(Bk._ev, "SPELLS_CHANGED")
+  check((Bk.Who(ix.bySpell[2331])), "SPELLS_CHANGED refreshes the known cache")
+  -- names
+  local idn = 2332
+  local nrec = ix.bySpell[idn]
+  A.env.C_Spell.GetSpellName = function(id) if id == idn and not A.nameReady then return nil end return NAMES[id] or ("Spell" .. id) end
+  A.env.C_Item.GetItemNameByID = function(id) if A.itemReady then return "Item" .. id end end
+  local requestedId
+  A.env.C_Item.RequestLoadItemDataByID = function(id) requestedId = id end
+  Bk.Index(true)
+  nrec = Bk.Index().bySpell[idn]
+  check(Bk.Name(nrec) == "Recipe " .. idn, "unresolved name falls back to Recipe <id>")
+  check(requestedId ~= nil, "an uncached item is requested with RequestLoadItemDataByID")
+  A.nameReady = true
+  check(Bk.Name(nrec) == "Spell" .. idn, "the fallback is not cached: the spell name wins once available")
+  A.env.C_Spell.GetSpellName = function(id) return NAMES[id] or ("Spell" .. id) end
+  check(Bk.Name(Bk.Index().bySpell[2330]) == "Minor Healing Potion", "name comes from the spell name first")
+  -- GET_ITEM_INFO_RECEIVED / ITEM_DATA_LOAD_RESULT refresh the open book
+  bf.shown = true
+  Bk.Refresh()
+  Bk.state.refreshes = nil
+  local before = bf.rows[1].name.text
+  Bk._ev.scripts.OnEvent(Bk._ev, "ITEM_DATA_LOAD_RESULT")
+  tick(2, { A })
+  check(bf.rows[1].name.text == before or bf.rows[1].name.text ~= nil, "item data events refresh the page without errors")
+  -- default tab and show all professions
+  bf.shown = false
+  A.env.IsPlayerSpell = function(id) return id == 7413 end
+  A.env.DuetForeverDB.recipesKnown["Levv-Realm"] = nil
+  Bk.state.touched, Bk.state.prof, Bk.state.search = false, 0, ""
+  Bk.state.showAll = false
+  Bk.InvalidateKnown()
+  A.slash("book")
+  check(Bk.state.prof == 3, "default tab is the character's first own profession (Enchanting)")
+  Bk.SetProfession("all")
+  Bk.Refresh()
+  local onlyOwn = true
+  for _, rec in ipairs(Bk.state.list) do if rec.prof ~= 3 then onlyOwn = false end end
+  check(onlyOwn and #Bk.state.list > 0, "All tab shows only own professions by default")
+  check(bf.title.text == "Recipe Book - My Professions", "All tab title says My Professions")
+  bf.allProfs.GetChecked = function() return true end
+  bf.allProfs.scripts.OnClick(bf.allProfs)
+  local profs = {}
+  for _, rec in ipairs(Bk.state.list) do profs[rec.prof] = true end
+  check(Bk.state.showAll and profs[3] and profs[1] and profs[6], "Show all professions lists every profession")
+  bf.allProfs.GetChecked = function() return false end
+  bf.allProfs.scripts.OnClick(bf.allProfs)
+  check(not Bk.state.showAll and #Bk.state.list == #Bk.Filter(3, "", "missing", nil), "Show all professions off again")
+  local order2 = Bk.TabOrder()
+  check(order2[2].key == "Enchanting" and order2[2].own and not order2[3].own, "other professions' bookmarks are not own (greyed)")
+  check(Bk.PER_PAGE == 6 and #bf.rows == 12, "6 entries per page")
+end
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ PRE = nil, SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/RecipeData.lua", DIR .. "/Book.lua", DIR .. "/Options.lua" } }, { __index = _G })); chunk()
