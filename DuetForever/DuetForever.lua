@@ -760,7 +760,11 @@ F:SetMovable(true)
 F:SetClampedToScreen(true)
 F:EnableMouse(true)
 F:RegisterForDrag("LeftButton")
-F:SetScript("OnDragStart", F.StartMoving)
+-- F must never get secure children or secure frames anchored to it, or it becomes protected in combat
+local function FrameLocked()
+  return false -- the panel has no secure children (game pings live on their own bar)
+end
+F:SetScript("OnDragStart", function(self) if not FrameLocked() then self:StartMoving() end end)
 F:SetScript("OnDragStop", function(self)
   self:StopMovingOrSizing()
   local point, _, rel, x, y = self:GetPoint()
@@ -808,6 +812,7 @@ local function Layout()
     local t = fs:GetText()
     h = h + ((t and t ~= "") and fs:GetStringHeight() or 0) + 5
   end
+  if FrameLocked() then return end
   F:SetHeight(h + (F.bottomPad or 34))
 end
 
@@ -898,7 +903,7 @@ end
 function RefreshUI()
   dirty = false
   if not DB or not CDB then return end
-  if F:IsShown() ~= DB.shown then F:SetShown(DB.shown) end
+  if F:IsShown() ~= DB.shown and not FrameLocked() then F:SetShown(DB.shown) end
   if not DB.shown then                            -- hidden window: only evaluate the seal alert
     if myClass == "PALADIN" and DB.seal then Reminders(false) end
     return
@@ -915,7 +920,6 @@ function RefreshUI()
   F.bottomPad = duet and 34 or 10
   if ns.GamePings then
     ns.GamePings.Update(duet)
-    if duet and ns.GamePings.Wanted() then F.bottomPad = 56 end
   end
   local name = unit and UnitName(unit) or DB.partner or P.name
   if IsSecret(name) then name = PartnerName() end
@@ -1812,6 +1816,7 @@ SlashCmdList.DUETFOREVER = function(msg)
     XPS.gained, XPS.start = 0, nil
     Print("XP/h counter reset")
   elseif cmd == "reset" then
+    if FrameLocked() then Print("Out of combat, please.") return end
     DB.pos = nil F:ClearAllPoints() F:SetPoint("LEFT", UIParent, "LEFT", 30, 80)
     Print("Window position reset")
   else

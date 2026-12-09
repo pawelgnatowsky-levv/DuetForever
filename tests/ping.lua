@@ -64,14 +64,14 @@ check(#G.buttons == 4, "4 game ping buttons created")
 check(G.buttons[1].attrs.type == "macro" and G.buttons[1].attrs.macrotext == "/ping [@target,exists] attack", "attack macro")
 check(G.buttons[4].attrs.macrotext == "/ping [@target,exists] assist", "assist macro")
 check(G.buttons[3].attrs.macrotext:find("onmyway", 1, true) and G.buttons[2].attrs.macrotext:find("warning", 1, true), "warning/onmyway macros")
-G.Update(true) check(G.buttons[1].shown == true, "buttons visible in duet mode")
+G.Update(true) check(G.bar.shown == true, "bar visible in duet mode")
 C.combat = true
 C.slash("gamepings off")
-check(G.buttons[1].shown == true, "hide deferred in combat")
+check(G.bar.shown == true, "hide deferred in combat")
 C.combat = false
 for _, f in ipairs(C.frames) do if f.events.PLAYER_REGEN_ENABLED and f.scripts.OnEvent then f.scripts.OnEvent(f, "PLAYER_REGEN_ENABLED") end end
-check(G.buttons[1].shown == false and C.env.DuetForeverDB.gamePings == false, "hidden after combat")
-C.slash("gamepings on") check(G.buttons[1].shown == true, "shown again")
+check(G.bar.shown == false and C.env.DuetForeverDB.gamePings == false, "hidden after combat")
+C.slash("gamepings on") check(G.bar.shown == true, "shown again")
 -- without ping support: no buttons
 local D = newClient("Levv", "PALADIN", {})
 for _, fn in ipairs(D.ns.onLoad) do pcall(fn) end

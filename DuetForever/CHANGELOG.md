@@ -3,6 +3,10 @@
 ## 0.4.0 (2026-12-09) – English, settings panel, minimap button, review fixes
 - Whole addon is now in English: code, in-game text, help and slash commands. Old Polish commands still work as aliases.
 - New settings panel (Esc > Options > AddOns > Duet Forever, or /duet options) with checkboxes for every option, and a draggable minimap button (left click: window, right click: settings; /duet minimap hides it).
+- Profession cooldowns on all your characters (Alchemy transmutes, Mooncloth, any recipe cooldown seen in the trade window): /duet profcd, plus a login notice when something is ready.
+- Ping buttons: if your partner has no Duet Forever (or addon chat is blocked), the ping goes as a whisper. New bar of built-in game pings (Attack, Warn, OMW, Assist) on your target that everyone sees without any addon; it sits under the panel and can be dragged.
+- Spec detection (also dual spec): Protection, Retribution, Holy paladin and Feral, Balance, Restoration druid each get their own setup (Righteous Fury and tank alerts for Protection, cat mana bar only for Feral, Moonkin reminder for Balance, loot weights per spec). Your partner sees your spec and blessing advice follows it. /duet spec.
+- Restoration click-heal frames (Healium style, but better): turn on by themselves in Restoration, solo, duo and 5-man party. Click casting with modifiers, a spell row per player, HoT timers that also work in combat, curse/poison highlight, low HP flash, aggro border. /duet heal.
 - Pings jump the message queue, so they arrive at once even during a quest sync.
 - Partner names starting with a Polish letter (e.g. /duet partner łucja) now match.
 - Review fixes: limits on data a partner can send (goals, farm stats, notes, pins, quest route points), safer handling of secret values, quest route message never cut mid-entry, modules no longer see stale partner data after a partner change.

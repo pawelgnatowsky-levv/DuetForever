@@ -158,7 +158,7 @@ local function CreateSpellRow(c)
     local b = CreateFrame("Button", nil, c, "SecureActionButtonTemplate")
     b:SetSize(BTN, BTN)
     if prev then b:SetPoint("LEFT", prev, "RIGHT", GAP, 0) else b:SetPoint("LEFT", c, "RIGHT", 3, 0) end
-    b:RegisterForClicks("AnyUp")
+    b:RegisterForClicks("AnyUp", "AnyDown") -- with useOnKeyDown=false it fires once, on release, whatever ActionButtonUseKeyDown is
     b:SetAttribute("useOnKeyDown", false)
     b:SetAttribute("useparent-unit", true)
     b.key = r[1]
@@ -209,7 +209,8 @@ local function Skin(c)
   if c.dfSkinned then return end
   c.dfSkinned = true
   children[#children + 1] = c
-  pcall(c.RegisterForClicks, c, "AnyUp")
+  -- protected call: only out of combat (children created in combat get it in H.Evaluate after combat)
+  if not InCombatLockdown() then c:RegisterForClicks("AnyUp", "AnyDown") c:SetAttribute("useOnKeyDown", false) end
   c.bg = c:CreateTexture(nil, "BACKGROUND")
   c.bg:SetAllPoints()
   c.bg:SetColorTexture(0, 0, 0, 0.55)
@@ -306,7 +307,7 @@ local function UpdateButton(c, now)
   end
   c:SetAlpha(alpha)
   -- mana for healer classes
-  if class and HEALER[class] and not IsSecret(class) then
+  if class and not IsSecret(class) and HEALER[class] then
     local pt = ns.Flag(UnitPowerType, unit)
     if pt == nil or pt == 0 then
       pcall(c.mana.SetMinMaxValues, c.mana, 0, UnitPowerMax(unit, 0))
@@ -542,6 +543,7 @@ function H.Evaluate()
   header:SetShown(want)
   H.Discover()
   for _, c in ipairs(children) do
+    c:RegisterForClicks("AnyUp", "AnyDown") c:SetAttribute("useOnKeyDown", false)
     if not c.spellBtns then CreateSpellRow(c) end
     ApplyButtonBindings(c)
   end
@@ -630,6 +632,7 @@ ns.slash.heal = function(rest)
     H.Evaluate()
     Print(("Heal frame scale: %.1f"):format(db.healScale))
   elseif a == "reset" then
+    if InCombatLockdown() then Print("Out of combat, please.") return end
     db.healPos = nil
     PlaceHandle()
     Print("Heal frames: position reset")
