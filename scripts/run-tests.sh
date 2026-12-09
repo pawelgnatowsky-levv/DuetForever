@@ -11,5 +11,5 @@ run tests/mixed.lua $D/DuetForever.lua /tmp/df_test/old.lua
 run tests/catmana.lua $D/DuetForever.lua
 run tests/catmana-sim.lua $D/DuetForever.lua
 run tests/seal-sos-locator.lua $D/DuetForever.lua
-for t in loot field farm dungeon options profcd spec ping heal ui; do run tests/$t.lua $D; done
+for t in loot field farm dungeon options profcd spec ping heal ui book; do run tests/$t.lua $D; done
 [ $fail = 0 ] && echo "ALL OK" || { echo "FAILURES"; exit 1; }

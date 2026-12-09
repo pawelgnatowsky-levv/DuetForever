@@ -138,6 +138,17 @@ local function BuildPanel()
     end
   end))
   O.moveBtn = mv
+  local bk = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  bk:SetSize(130, 22)
+  bk:SetPoint("TOPLEFT", panel, "TOPLEFT", 240, ly - 26)
+  bk:SetText("Open recipe book")
+  bk:SetScript("OnClick", ns.Safe(function()
+    Run("book")
+    if ns.Book and ns.Book.frame and ns.Book.frame:IsShown() and SettingsPanel and not InCombatLockdown() then
+      if HideUIPanel then pcall(HideUIPanel, SettingsPanel) elseif SettingsPanel.Hide then pcall(SettingsPanel.Hide, SettingsPanel) end
+    end
+  end))
+  O.bookBtn = bk
   panel:SetScript("OnShow", ns.Safe(O.Refresh))
   panel.refresh = O.Refresh
   if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then

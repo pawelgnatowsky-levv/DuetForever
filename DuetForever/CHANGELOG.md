@@ -1,5 +1,12 @@
 # Duet Forever – changelog
 
+## 0.5.0 (2026-12-09) – recipe book
+- New recipe book: /duet book [search or profession] (aliases: recipes, ksiega), also the "Open recipe book" button in the options. Every vanilla recipe of Alchemy, Blacksmithing, Enchanting, Engineering, Leatherworking, Tailoring, Cooking, First Aid and Mining (smelting): skill, where to get it (trainer, vendor, reputation, quest, drop, world) with NPC and zone, and who knows it (you, your partner, your alts). Names come from the game, so they follow your language.
+- Tabs per profession, search box, filters (all / missing / known by me / by partner / by alts) and a source filter; hover for the item tooltip and full source, shift-click links the recipe in chat.
+- Recipes are learned from the game: opening a trade skill window records what this character knows; trainer and vendor windows add recipes that are not in the built-in data (new Forever recipes) with the NPC and zone.
+- Your known recipes are shared with your partner when the book is opened (new messages RQ and RK, chunked, low priority, validated and size-limited).
+- Data: scripts/gen_recipes.py builds DuetForever/RecipeData.lua from open data, see docs/RECIPE-DATA.md.
+
 ## 0.4.0 (2026-12-09) – English, settings panel, minimap button, review fixes
 - Whole addon is now in English: code, in-game text, help and slash commands. Old Polish commands still work as aliases.
 - New settings panel (Esc > Options > AddOns > Duet Forever, or /duet options) with checkboxes for every option, and a draggable minimap button (left click: window, right click: settings; /duet minimap hides it).
