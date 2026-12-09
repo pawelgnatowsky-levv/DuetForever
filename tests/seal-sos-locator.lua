@@ -45,6 +45,21 @@ tick(1, { A })
 A.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 20271)
 tick(0.2, { A })
 check(SL and not SL.shown, "judgement consumes seal")
+do -- a seal with an unknown spell id (e.g. new Forever Seal of Fury) is found by the "Seal of " prefix
+  local real = A.env.C_Spell.GetSpellName
+  local named = { [20375] = "Seal of Command", [20166] = "Seal of Wisdom", [99999] = "Seal of Fury", [99998] = "Righteous Fury" }
+  A.env.C_Spell.GetSpellName = function(id) return named[id] or real(id) end
+  A.fire("SPELLS_CHANGED")
+  A.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 99998)
+  tick(0.5, { A, B })
+  check(SL and not SL.shown, "Righteous Fury is not a seal")
+  A.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 99999)
+  tick(0.5, { A, B })
+  check(SL and SL.shown, "unknown-id Seal of Fury starts the timer")
+  A.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 20271)
+  tick(0.5, { A, B })
+  A.env.C_Spell.GetSpellName = real
+end
 check(B.env.DuetSealTimer == nil, "druid has no seal timer")
 
 -- SOS

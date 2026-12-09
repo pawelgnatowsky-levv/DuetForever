@@ -117,6 +117,23 @@ local function BuildSpellNames()
       if n then NAMES[group][n] = true end
     end
   end
+  -- every seal (also new Forever seals like Seal of Fury and any rank) starts with the same words:
+  -- take the common prefix of two seal names in the client language, e.g. "Seal of "
+  local a, b = SpellName(20375), SpellName(20166)
+  NAMES.sealPrefix = nil
+  if a and b and not IsSecret(a) and not IsSecret(b) then
+    local i = 1
+    while i <= #a and a:sub(i, i) == b:sub(i, i) do i = i + 1 end
+    local pre = a:sub(1, i - 1):match("^(.*%s)") -- cut back to the last space
+    if pre and #pre >= 3 then NAMES.sealPrefix = pre end
+  end
+end
+-- is this aura/spell name a seal? (exact known names or the shared "Seal of " prefix)
+local function IsSealName(n)
+  if not n or IsSecret(n) or type(n) ~= "string" then return false end
+  if NAMES.seal and NAMES.seal[n] then return true end
+  local pre = NAMES.sealPrefix
+  return pre ~= nil and n:sub(1, #pre) == pre
 end
 
 -- true/false when known, nil when it cannot be checked (combat, no unit)
@@ -128,7 +145,7 @@ local function HasAura(unit, group)
     if not ok then return nil end
     if not aura then break end
     if IsSecret(aura.name) or IsSecret(aura.spellId) then return nil end
-    if NAMES[group][aura.name] or IDS[group][aura.spellId] then return true end
+    if NAMES[group][aura.name] or IDS[group][aura.spellId] or (group == "seal" and IsSealName(aura.name)) then return true end
   end
   return false
 end
@@ -1246,9 +1263,7 @@ local seal = { expires = nil, duration = SEAL_DURATION, icon = nil, name = nil }
 local function SealSpellInfo(spellID)
   if not spellID or IsSecret(spellID) then return nil end
   if IDS.seal and IDS.seal[spellID] then return true end
-  local n = SpellName(spellID)
-  if n and not IsSecret(n) and NAMES.seal and NAMES.seal[n] then return true end
-  return false
+  return IsSealName(SpellName(spellID))
 end
 
 local function SealTexture(spellID)
@@ -1262,12 +1277,18 @@ local function SyncSealFromAura()
     local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
     if not ok or not aura then break end
     if IsSecret(aura.name) or IsSecret(aura.spellId) then return end
-    if NAMES.seal[aura.name] or IDS.seal[aura.spellId] then
+    if IDS.seal[aura.spellId] or IsSealName(aura.name) then
       local exp, dur = Num(aura.expirationTime), Num(aura.duration)
       if exp and exp > 0 then seal.expires, seal.duration = exp, (dur and dur > 0) and dur or SEAL_DURATION end
       seal.icon, seal.name = aura.icon, aura.name
       return
     end
+  end
+  -- no seal aura found. Trust a seal cast from the last 30 s anyway: if the aura cannot be matched
+  -- (other aura name/id in this client) we must not wipe a seal we saw being cast ("NO SEAL" bug in 0.4.0)
+  if seal.castAt and GetTime() - seal.castAt < SEAL_DURATION then
+    if seal.debug then Print("[seal debug] seal aura not found after cast, keeping the cast timer") end
+    return
   end
   seal.expires = nil -- no seal
 end
@@ -1315,15 +1336,21 @@ local function UpdateSealDisplay()
 end
 
 local function OnPlayerCast(spellID)
+  if seal.debug then
+    local sec = IsSecret(spellID)
+    Print(string.format("[seal debug] cast id=%s name=%s seal=%s combat=%s", sec and "secret" or tostring(spellID),
+      sec and "?" or tostring(SpellName(spellID)), tostring(SealSpellInfo(spellID)), tostring(InCombat())))
+  end
   if SealSpellInfo(spellID) then
     seal.expires, seal.duration = GetTime() + SEAL_DURATION, SEAL_DURATION
+    seal.castAt = GetTime()
     seal.icon = SealTexture(spellID) or seal.icon
     seal.name = SpellName(spellID) or seal.name
     warned5 = false
     -- out of combat we correct from the aura right away (Forever time, if different from 30 s)
     C_Timer.After(0.3, SyncSealFromAura)
-  elseif not IsSecret(spellID) and spellID == JUDGEMENT then
-    seal.expires = nil
+  elseif not IsSecret(spellID) and (spellID == JUDGEMENT or (SpellName(JUDGEMENT) ~= nil and SpellName(spellID) == SpellName(JUDGEMENT))) then
+    seal.expires, seal.castAt = nil, nil
   end
 end
 
@@ -1807,6 +1834,21 @@ SlashCmdList.DUETFOREVER = function(msg)
     seal.expires, seal.duration, seal.name = GetTime() + SEAL_DURATION, SEAL_DURATION, "Seal (test)"
     warned5 = false
     Print("Test seal for 30 s")
+  elseif cmd == "sealdebug" then
+    seal.debug = not seal.debug
+    Print("Seal debug " .. (seal.debug and "on: every cast is printed. Cast a seal, then Judgement, then /duet sealdebug again." or "off"))
+    if seal.debug then
+      Print("Seal prefix: " .. tostring(NAMES.sealPrefix) .. ", timer ends in: " .. (seal.expires and string.format("%.0f s", seal.expires - GetTime()) or "no seal"))
+      if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        for i = 1, 40 do
+          local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+          if not ok or not aura then break end
+          if IsSecret(aura.name) then Print("aura " .. i .. ": secret") else
+            Print("aura " .. i .. ": " .. tostring(aura.name) .. " id=" .. (IsSecret(aura.spellId) and "secret" or tostring(aura.spellId)) .. (IsSealName(aura.name) and "  <- seal" or ""))
+          end
+        end
+      end
+    end
   elseif cmd == "catmana" then
     if not CM then Print("The form mana bar is for druids only.") return end
     if rest == "on" then CDB.catMana = true elseif rest == "off" then CDB.catMana = false else CDB.catMana = CDB.catMana == false end
