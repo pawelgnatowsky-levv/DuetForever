@@ -714,11 +714,23 @@ M._incoming = incoming
 ---------------------------------------------------------------------------
 -- UI: /duet book
 ---------------------------------------------------------------------------
-local PER_PAGE = 6                 -- recipes per page; one spread (two pages) shows 2 * PER_PAGE
+-- geometry (offsets from the frame's top-left corner, y downwards). The pager strip sits BELOW the list area.
+local FW, FH = 860, 580                 -- frame
+local PW, PH = 400, 510                 -- one page
+local LX, RX, PY = 24, 436, 44          -- left page x, right page x, pages top
+local CW = 368                          -- content width: 14 px from the outer edge, 24 px from the gutter (centre x = 430)
+local LC, RC = LX + 14, RX + 18         -- content left x of the left and the right page
+local LIST_TOP = PY + 124               -- first row
+local RH = 56                           -- row pitch
+local PAGER_H = 34                      -- pager strip height (bottom of the pages)
+local PAGER_TOP = PY + PH - PAGER_H     -- top of the pager strip
+local PER_PAGE = math.floor((PAGER_TOP - LIST_TOP) / RH) -- rows per page from the available height; one spread shows 2 * PER_PAGE
 local SPREAD = PER_PAGE * 2
 M.PER_PAGE, M.SPREAD = PER_PAGE, SPREAD
+M.LAYOUT = { FW = FW, FH = FH, PW = PW, PH = PH, LX = LX, RX = RX, PY = PY, LC = LC, RC = RC, CW = CW, centre = LX + PW + (RX - LX - PW) / 2,
+             LIST_TOP = LIST_TOP, RH = RH, PAGER_TOP = PAGER_TOP, PAGER_H = PAGER_H }
 -- mode "missing" (default) = only recipes this character does not know yet; offset = index before the first recipe of the spread
-local S = { prof = 0, mode = "missing", src = nil, search = "", offset = 0, list = {}, touched = false, showAll = false }
+local S = { prof = 0, mode = "missing", src = nil, search = "", offset = 0, list = {}, touched = false, showAll = false, sort = "skill" }
 M.state = S
 
 local SRC_ORDER = { "any", "T", "V", "D", "Q", "R", "W" }
@@ -767,13 +779,6 @@ local function Body(l)
   return s
 end
 M.Body = Body
-
-local function SrcText(rec)
-  local first = rec.locs[1]
-  if not first then return "" end
-  local extra = #rec.locs > 1 and (" |cff888888(+" .. (#rec.locs - 1) .. ")|r") or ""
-  return M.TYPES[first.t].color .. M.TYPES[first.t].name .. "|r " .. Body(first) .. extra
-end
 
 local function Tooltip(row)
   local rec = row.rec
@@ -922,11 +927,23 @@ function M.RecipeIcon(rec)
   return "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
+-- recipe name without the repeated profession prefix: "Enchant Chest - Minor Intellect" -> "Chest - Minor Intellect", "Pattern: X" -> "X"
+-- (the full name stays in the tooltip and in chat links)
+local NAME_PREFIXES = { "Pattern: ", "Plans: ", "Schematic: ", "Formula: ", "Recipe: ", "Manual: " }
+function M.ShortName(name)
+  if type(name) ~= "string" then return name end
+  for _, p in ipairs(NAME_PREFIXES) do
+    if name:sub(1, #p) == p and #name > #p then return name:sub(#p + 1) end
+  end
+  if name:sub(1, 8) == "Enchant " and name:find(" - ", 9, true) then return name:sub(9) end
+  return name
+end
+
 -- quality colour that stays readable on parchment (white items become dark ink)
 function M.PageName(rec)
   local q = M.Quality(rec)
   local hex = (q <= 1) and "|cff3b2a14" or (q == 2 and "|cff1a7f1a") or (q == 3 and "|cff0050b0") or QUALITY_HEX[q] or "|cff3b2a14"
-  return hex .. M.Name(rec) .. "|r"
+  return hex .. M.ShortName(M.Name(rec)) .. "|r"
 end
 
 -- "Julcia knows it" / "Bank, Alt know it" for the partner and alts (the character itself only counts when known recipes are shown)
@@ -943,11 +960,148 @@ function M.WhoLine(rec)
   return t .. ((#names == 1 and names[1] ~= "You") and " knows it" or " know it")
 end
 
-local function ParseSrc(rec)
-  local first = rec.locs[1]
-  if not first then return "U", "" end
-  local extra = #rec.locs > 1 and (" (+" .. (#rec.locs - 1) .. ")") or ""
-  return first.t, Body(first) .. extra
+---------------------------------------------------------------------------
+-- The one short source line of a row: the best source for the player's faction (tooltip lists all of them)
+---------------------------------------------------------------------------
+local SRC_PRIORITY = { T = 1, V = 2, Q = 3, R = 4, D = 5, W = 6, U = 7 } -- trainer > vendor > quest > reputation > drop > world
+M.MAX_SRC_CHARS = 40 -- the source line is one line: about this many characters fit between the icon and the skill column
+
+function M.Faction()
+  if M.forceFaction then return M.forceFaction end
+  if not UnitFactionGroup then return nil end
+  local ok, f = pcall(UnitFactionGroup, "player")
+  if ok and (f == "Horde" or f == "Alliance") and not IsSecret(f) then return f end
+end
+
+-- splits at commas that are not inside parentheses
+local function SplitTop(s)
+  local out, depth, start = {}, 0, 1
+  for i = 1, #s do
+    local c = s:sub(i, i)
+    if c == "(" then depth = depth + 1
+    elseif c == ")" then depth = math.max(0, depth - 1)
+    elseif c == "," and depth == 0 then out[#out + 1] = s:sub(start, i - 1) start = i + 1 end
+  end
+  out[#out + 1] = s:sub(start)
+  for i, e in ipairs(out) do out[i] = (e:gsub("^%s+", ""):gsub("%s+$", "")) end
+  return out
+end
+
+-- one location entry -> { head = "Argent Dawn - Honored" (reputation only), entries = { { text, faction } }, extra = n (trailing "+n more") }
+local function ParseLoc(l)
+  local name = M.TYPES[l.t].name
+  local body = l.text
+  if body:sub(1, #name + 2) == name .. ": " then body = body:sub(#name + 3) end -- "Drop: X" -> "X"; "World drop" and "Quest #5" stay whole
+  local extra = 0
+  body = body:gsub("%s*%+(%d+) more$", function(n) extra = tonumber(n) or 0 return "" end)
+  local head
+  if l.t == "R" then
+    local h, rest = body:match("^(.-): (.*)$")
+    if h then head, body = h, rest end
+  end
+  local parts = (l.t == "T" or l.t == "V" or l.t == "R") and SplitTop(body) or { body }
+  local entries = {}
+  for _, e in ipairs(parts) do
+    local tag = e:match("%s*%[(%a+)%]%s*$")
+    local clean = e:gsub("%s*%[%a+%]%s*$", "")
+    if clean ~= "" then entries[#entries + 1] = { text = clean, faction = (tag == "Horde" or tag == "Alliance") and tag or nil } end
+  end
+  return { head = head, entries = entries, extra = extra }
+end
+
+local function SourceLabel(t, p, e)
+  local name = M.TYPES[t].name
+  local txt = e.text
+  if t == "R" and p.head then return name .. ": " .. p.head end
+  if t == "W" then
+    local short = txt:gsub("%s*%b()", "")
+    return short ~= "" and short or txt
+  end
+  local low = txt:lower()
+  if low:sub(1, #name) == name:lower() or low:sub(1, 7) == "learned" or low:sub(1, 6) == "random" then return txt end
+  return name .. ": " .. txt
+end
+
+-- shortens a label so label + suffix fit in max characters: zone in brackets first, then whole words; never "..."
+local function Fit(label, suffix, max)
+  if #label + #suffix <= max then return label end
+  local l2 = label:gsub("%s*%b()", "")
+  if l2 ~= "" then label = l2 end
+  if #label + #suffix <= max then return label end
+  local room = max - #suffix
+  local cut = label:sub(1, room)
+  local sp = cut:match("^(.*)%s%S*$")
+  if sp and #sp >= 8 then cut = sp end
+  return (cut:gsub("%s+$", ""))
+end
+
+-- returns type letter, plain label, number of other sources ("+N more"); faction = "Horde"/"Alliance"/nil (nil = no filtering)
+function M.BestSource(rec, faction)
+  if faction == nil then faction = M.Faction() end
+  local best, eligibleLocs = nil, 0
+  for _, l in ipairs(rec.locs) do
+    local p = ParseLoc(l)
+    local ok = {}
+    for _, e in ipairs(p.entries) do
+      if not (faction and e.faction and e.faction ~= faction) then ok[#ok + 1] = e end
+    end
+    if #ok > 0 then
+      eligibleLocs = eligibleLocs + 1
+      local pr = SRC_PRIORITY[l.t] or 9
+      if not best or pr < best.pr then best = { pr = pr, t = l.t, p = p, ok = ok } end
+    end
+  end
+  local t, label, more
+  if best then
+    t, label = best.t, SourceLabel(best.t, best.p, best.ok[1])
+    more = (#best.ok - 1) + best.p.extra + (eligibleLocs - 1)
+  else -- only the other faction's sources (or no data): show the first one as it is
+    local l = rec.locs[1]
+    if not l then return "U", "Unknown", 0 end
+    local p = ParseLoc(l)
+    local e = p.entries[1] or { text = l.text }
+    t, label, more = l.t, SourceLabel(l.t, p, e) .. (e.faction and (" [" .. e.faction .. "]") or ""), #rec.locs - 1
+  end
+  return t, label, more
+end
+
+-- the row text: type, text that fits one line, "+N more"
+function M.SourceLine(rec, faction)
+  local t, label, more = M.BestSource(rec, faction)
+  local suffix = more > 0 and (" +" .. more .. " more") or ""
+  label = Fit(label, suffix, M.MAX_SRC_CHARS)
+  return t, label, suffix
+end
+
+---------------------------------------------------------------------------
+-- Sorting: Skill low-high (default), Skill high-low, Name A-Z
+---------------------------------------------------------------------------
+M.SORTS = { "skill", "skillDesc", "name" }
+M.SORT_LABEL = { skill = "Skill low-high", skillDesc = "Skill high-low", name = "Name A-Z" }
+local function SortOptions()
+  return {
+    { value = "skill", text = "Skill low-high", desc = "Easiest recipes first" },
+    { value = "skillDesc", text = "Skill high-low", desc = "Hardest recipes first" },
+    { value = "name", text = "Name A-Z", desc = "Alphabetical, without the profession prefix" },
+  }
+end
+function M.SortList(list, mode)
+  mode = M.SORT_LABEL[mode] and mode or "skill"
+  local names
+  if mode == "name" then
+    names = {}
+    for _, rec in ipairs(list) do names[rec] = M.ShortName(M.Name(rec)):lower() end
+  end
+  table.sort(list, function(a, b)
+    if names and names[a] ~= names[b] then return names[a] < names[b] end
+    if mode == "skillDesc" and a.skill ~= b.skill then return a.skill > b.skill end
+    if mode == "skill" and a.skill ~= b.skill then return a.skill < b.skill end
+    if a.prof ~= b.prof then return a.prof < b.prof end
+    if a.skill ~= b.skill then return a.skill < b.skill end
+    if a.spell ~= b.spell then return a.spell < b.spell end
+    return tostring(a.key) < tostring(b.key)
+  end)
+  return list
 end
 
 local function TurnSound()
@@ -965,20 +1119,24 @@ end
 function M.Refresh()
   local f = M.frame
   if not f or not f.rows then return end
-  S.list = M.Filter(S.prof, S.search, S.mode, S.src, not S.showAll)
+  S.list = M.SortList(M.Filter(S.prof, S.search, S.mode, S.src, not S.showAll), S.sort)
   local n = #S.list
   S.offset = math.max(0, math.min(math.floor(S.offset), MaxOffset())) -- keep the position, only clamp it
   for i, row in ipairs(f.rows) do
     local rec = S.list[S.offset + i]
     row.rec = rec
     if rec then
-      local st, loc = ParseSrc(rec)
+      local st, loc, more = M.SourceLine(rec)
       local t = M.TYPES[st]
+      local plain = M.ShortName(M.Name(rec))
       row.icon:SetTexture(M.RecipeIcon(rec))
       row.name:SetText(M.PageName(rec))
-      row.skill:SetText((S.prof == 0 and (M.PROFS[rec.prof].abbr .. "  ") or "") .. (rec.skill > 0 and ("Skill " .. rec.skill) or "Skill ?"))
+      -- long names: smaller font, wrapped to two lines (never cut with "...")
+      row.name:SetFontObject(#plain > 30 and "GameFontNormalSmall" or "QuestFont")
+      row.skill:SetText(rec.skill > 0 and ("Skill " .. rec.skill) or "Skill ?")
+      row.prof:SetText(S.prof == 0 and M.PROFS[rec.prof].abbr or "")
       row.srcIcon:SetTexture(t.icon)
-      row.src:SetText(t.ink .. t.name .. "|r  " .. loc)
+      row.src:SetText(t.ink .. loc .. "|r" .. (more ~= "" and ("|cff6a5a40" .. more .. "|r") or ""))
       local who = M.WhoLine(rec)
       row.who:SetText(who and ("|cff1a7f1a" .. who .. "|r") or "")
       row:Show()
@@ -1014,7 +1172,6 @@ function M.Refresh()
     f.empty:SetText("")
   end
   f.summary:SetText("|cff3b2a14" .. M.SummaryText() .. "|r")
-  f.status:SetText(M.PartnerHasData() and "" or "|cff5a4020(partner list: open the book while grouped)|r")
   for _, dd in ipairs(M.dropdowns) do dd.Update() end
   if f.clearBtn then f.clearBtn:SetShown(S.search ~= "") end
   if f.allProfs then f.allProfs:SetChecked(S.showAll) end
@@ -1032,6 +1189,15 @@ function M.SetSource(src)
   if src == "any" or src == "" then src = nil end
   if src and not M.TYPES[src] then return end
   S.src = src
+  S.offset = 0
+  M.Refresh()
+end
+
+function M.SetSort(mode)
+  if not M.SORT_LABEL[mode] then return end
+  S.sort = mode
+  local db = DB()
+  if db then db.bookSort = mode end
   S.offset = 0
   M.Refresh()
 end
@@ -1090,33 +1256,28 @@ function M.TurnPage(dir)
   return true
 end
 
--- parchment page: plain colour fill, darker edges (gradient when the client has it) and a thin brown border; no Blizzard page art
-local function Fade(tex, orient, r, g, b, a1, a2)
-  tex:SetColorTexture(1, 1, 1, 1)
-  local ok = false
-  if CreateColor and tex.SetGradient then
-    ok = pcall(tex.SetGradient, tex, orient, CreateColor(r, g, b, a1), CreateColor(r, g, b, a2))
+-- Parchment page: always a plain parchment colour underneath, the Blizzard spellbook page over it when the client has it (0.5.0 look).
+-- The right page uses the same Spellbook-Page-1 mirrored (SetTexCoord(1, 0, 0, 1)): Spellbook-Page-2 rendered as a smeared strip.
+M.PAGE_TEX = "Interface\\Spellbook\\Spellbook-Page-1"
+M.PAGE_COORD = { 0, 1, 0, 1 }       -- left page: the whole texture, as in 0.5.0
+M.PAGE_COORD_MIRROR = { 1, 0, 0, 1 } -- right page: mirrored
+local function Parchment(f, x, y, w, h, mirror)
+  local base = f:CreateTexture(nil, "BACKGROUND")
+  base:SetColorTexture(0.87, 0.77, 0.57, 1)
+  base:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+  base:SetSize(w, h)
+  local tex = f:CreateTexture(nil, "BORDER")
+  local ok = pcall(tex.SetTexture, tex, M.PAGE_TEX)
+  local c = mirror and M.PAGE_COORD_MIRROR or M.PAGE_COORD
+  tex:SetTexCoord(c[1], c[2], c[3], c[4])
+  local id = ok and tex.GetTextureFileID and tex:GetTextureFileID()
+  if ok and (not tex.GetTextureFileID or (id and id ~= 0)) then
+    tex:SetAllPoints(base)
+    tex:SetAlpha(0.9)
+  else
+    tex:Hide()
   end
-  if not ok then tex:SetColorTexture(r, g, b, (a1 + a2) / 4) end
-end
-local function Parchment(f, x, y, w, h)
-  local function Tex(layer, px, py, tw, th)
-    local t = f:CreateTexture(nil, layer)
-    t:SetPoint("TOPLEFT", f, "TOPLEFT", px, py)
-    t:SetSize(tw, th)
-    return t
-  end
-  local base = Tex("BACKGROUND", x, y, w, h)
-  base:SetColorTexture(0.93, 0.86, 0.70, 1)
-  local E = 26
-  Fade(Tex("BORDER", x, y, E, h), "HORIZONTAL", 0.45, 0.30, 0.12, 0.30, 0)
-  Fade(Tex("BORDER", x + w - E, y, E, h), "HORIZONTAL", 0.45, 0.30, 0.12, 0, 0.30)
-  Fade(Tex("BORDER", x, y, w, E), "VERTICAL", 0.45, 0.30, 0.12, 0, 0.30)
-  Fade(Tex("BORDER", x, y - h + E, w, E), "VERTICAL", 0.45, 0.30, 0.12, 0.30, 0)
-  local function Line(px, py, tw, th)
-    Tex("ARTWORK", px, py, tw, th):SetColorTexture(0.42, 0.27, 0.10, 1)
-  end
-  Line(x, y, w, 1) Line(x, y - h + 1, w, 1) Line(x, y, 1, h) Line(x + w - 1, y, 1, h)
+  base.tex = tex
   return base
 end
 
@@ -1284,11 +1445,8 @@ local function MakeDropdown(f, def, x, y)
   return dd
 end
 
-local PW, PH = 350, 428         -- one page
-local LX, RX, PY = 24, 386, -40 -- left page x, right page x, top y
-
 local function BuildUI()
-  local f = UI.Panel("DuetRecipeBook", "Recipe Book", { w = 760, h = 500, default = { "CENTER", "CENTER", 0, 0 }, label = "Recipe book" })
+  local f = UI.Panel("DuetRecipeBook", "Recipe Book", { w = FW, h = FH, default = { "CENTER", "CENTER", 0, 0 }, label = "Recipe book" })
   M.frame = f
   f:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "DuetRecipeBook") end
@@ -1300,19 +1458,21 @@ local function BuildUI()
   f.title:ClearAllPoints()
   f.title:SetPoint("TOP", f, "TOP", 0, -14)
   f.title:SetJustifyH("CENTER")
-  Serif(f.title, 18)
+  Serif(f.title, 20)
   f.title:SetTextColor(1, 0.82, 0.2)
+  local db = DB()
+  if db and M.SORT_LABEL[db.bookSort] then S.sort = db.bookSort end
 
-  Parchment(f, LX, PY, PW, PH)
-  Parchment(f, RX, PY, PW, PH)
+  Parchment(f, LX, -PY, PW, PH, false)
+  Parchment(f, RX, -PY, PW, PH, true)
   local spine = f:CreateTexture(nil, "ARTWORK")
   spine:SetColorTexture(0.25, 0.14, 0.07, 0.9)
-  spine:SetPoint("TOPLEFT", f, "TOPLEFT", LX + PW, PY)
+  spine:SetPoint("TOPLEFT", f, "TOPLEFT", LX + PW, -PY)
   spine:SetSize(RX - LX - PW, PH)
   local function Shadow(x, a)
     local t = f:CreateTexture(nil, "ARTWORK")
     t:SetColorTexture(0.25, 0.14, 0.07, a)
-    t:SetPoint("TOPLEFT", f, "TOPLEFT", x, PY)
+    t:SetPoint("TOPLEFT", f, "TOPLEFT", x, -PY)
     t:SetSize(8, PH)
   end
   Shadow(LX + PW - 8, 0.18) Shadow(RX, 0.18)
@@ -1355,7 +1515,7 @@ local function BuildUI()
       if d then
         local sel = d.idx == S.prof
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", f, "TOPRIGHT", sel and -4 or -10, -46 - (i - 1) * 41)
+        b:SetPoint("TOPLEFT", f, "TOPRIGHT", sel and -4 or -10, -PY - 2 - (i - 1) * 41)
         b.icon:SetTexture(d.idx > 0 and M.ProfIcon(d.idx) or "Interface\\Icons\\INV_Misc_Book_09")
         b.label:SetText((sel and "|cffffd100" or "|cffe8d8b0") .. d.label .. "|r")
         if sel then b.bg:SetColorTexture(0.60, 0.45, 0.22, 1) else b.bg:SetColorTexture(0.30, 0.17, 0.09, 1) end
@@ -1379,12 +1539,12 @@ local function BuildUI()
   -- left page header: search + filters
   local ink = function(fs) fs:SetTextColor(0.25, 0.15, 0.06) end
   local lbl = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  lbl:SetPoint("TOPLEFT", LX + 14, PY - 14)
+  lbl:SetPoint("TOPLEFT", LC, -PY - 14)
   lbl:SetText("Search")
   ink(lbl)
   f.search = CreateFrame("EditBox", "DuetRecipeBookSearch", f, "InputBoxTemplate")
   f.search:SetSize(224, 18)
-  f.search:SetPoint("TOPLEFT", LX + 70, PY - 10)
+  f.search:SetPoint("TOPLEFT", LX + 70, -PY - 10)
   f.search:SetAutoFocus(false)
   f.search:SetMaxLetters(40)
   f.search:SetScript("OnTextChanged", ns.Safe(function(self)
@@ -1408,76 +1568,84 @@ local function BuildUI()
   f.clearBtn:Hide()
 
   f.showDD = MakeDropdown(f, { label = "Show", w = 150, tip = "Choose which recipes the book lists: the ones you are missing, or the ones you, your partner or your alts know.",
-    options = ModeOptions, get = function() return S.mode end, set = function(v) M.SetMode(v) end }, LX + 14, PY - 46)
+    options = ModeOptions, get = function() return S.mode end, set = function(v) M.SetMode(v) end }, LX + 14, -PY - 46)
   f.srcDD = MakeDropdown(f, { label = "Source", w = 150, tip = "Only list recipes that come from one kind of source, such as a trainer or a vendor.",
-    options = SourceOptions, get = function() return S.src or "any" end, set = function(v) M.SetSource(v) end }, LX + 172, PY - 46)
+    options = SourceOptions, get = function() return S.src or "any" end, set = function(v) M.SetSource(v) end }, LX + 172, -PY - 46)
   f.allProfs = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
   f.allProfs:SetSize(22, 22)
-  f.allProfs:SetPoint("TOPLEFT", LX + 10, PY - 70)
+  f.allProfs:SetPoint("TOPLEFT", LX + 10, -PY - 70)
   f.allProfs:SetScript("OnClick", ns.Safe(function(self) M.SetShowAll(self:GetChecked() and true or false) end))
   local al = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   al:SetPoint("LEFT", f.allProfs, "RIGHT", 0, 0)
   al:SetText("Show all professions")
   ink(al)
 
+
   f.hint = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.hint:SetPoint("TOPLEFT", LX + 14, PY - 94)
-  f.hint:SetWidth(PW - 28)
+  f.hint:SetPoint("TOPLEFT", LC, -PY - 94)
+  f.hint:SetWidth(CW)
   f.hint:SetHeight(28)
   if f.hint.SetMaxLines then f.hint:SetMaxLines(2) end
   f.hint:SetJustifyH("LEFT")
-  f.summary = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.summary:SetPoint("TOPLEFT", RX + 14, PY - 12)
-  f.summary:SetWidth(PW - 28)
-  f.summary:SetHeight(44)
-  if f.summary.SetMaxLines then f.summary:SetMaxLines(3) end
+  f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.summary:SetPoint("TOPLEFT", RC, -PY - 8)
+  f.summary:SetWidth(CW)
+  f.summary:SetHeight(26)
+  if f.summary.SetMaxLines then f.summary:SetMaxLines(2) end
   if f.summary.SetJustifyV then f.summary:SetJustifyV("TOP") end
   f.summary:SetJustifyH("LEFT")
-  f.status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  f.status:SetPoint("TOPLEFT", RX + 14, PY - 80)
-  f.status:SetWidth(PW - 28)
-  f.status:SetJustifyH("LEFT")
+  f.sortDD = MakeDropdown(f, { label = "Sort", w = 150, tip = "Order of the list: by skill, lowest or highest first, or by name. Your choice is remembered.",
+    options = SortOptions, get = function() return S.sort end, set = function(v) M.SetSort(v) end }, RC - 4, -PY - 46)
   f.empty = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.empty:SetPoint("TOPLEFT", LX + 14, PY - 190)
-  f.empty:SetWidth(PW - 28)
+  f.empty:SetPoint("TOPLEFT", LC, -PY - 190)
+  f.empty:SetWidth(CW)
   f.empty:SetJustifyH("CENTER")
 
+  -- rows: icon, name (up to 2 lines), source line, who knows it; the skill number has its own fixed column on the right
   f.rows = {}
-  local RH = 49
+  local SKILLW, NAMEW = 70, CW - 42 - 70 - 6
   for i = 1, SPREAD do
     local left = i <= PER_PAGE
     local k = left and i or i - PER_PAGE
     local row = CreateFrame("Button", nil, f)
-    row:SetSize(PW - 28, RH - 1)
-    row:SetPoint("TOPLEFT", f, "TOPLEFT", (left and LX or RX) + 14, PY - 124 - (k - 1) * RH)
+    row:SetSize(CW, RH - 1)
+    row:SetPoint("TOPLEFT", f, "TOPLEFT", left and LC or RC, -LIST_TOP - (k - 1) * RH)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(34, 34)
+    row.icon:SetSize(36, 36)
     row.icon:SetPoint("TOPLEFT", 0, -3)
     row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     row.name = row:CreateFontString(nil, "OVERLAY", "QuestFont")
     row.name:SetPoint("TOPLEFT", 42, -2)
-    row.name:SetWidth(210)
+    row.name:SetSize(NAMEW, 26)
     row.name:SetJustifyH("LEFT")
+    if row.name.SetJustifyV then row.name:SetJustifyV("MIDDLE") end
+    if row.name.SetMaxLines then row.name:SetMaxLines(2) end
+    if row.name.SetWordWrap then row.name:SetWordWrap(true) end
     row.skill = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.skill:SetPoint("TOPRIGHT", 0, -3)
+    row.skill:SetPoint("TOPRIGHT", 0, -4)
+    row.skill:SetWidth(SKILLW)
     row.skill:SetTextColor(0.35, 0.22, 0.08)
     row.skill:SetJustifyH("RIGHT")
+    row.prof = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    row.prof:SetPoint("TOPRIGHT", 0, -18)
+    row.prof:SetWidth(SKILLW)
+    row.prof:SetTextColor(0.45, 0.33, 0.18)
+    row.prof:SetJustifyH("RIGHT")
     row.srcIcon = row:CreateTexture(nil, "ARTWORK")
     row.srcIcon:SetSize(12, 12)
-    row.srcIcon:SetPoint("TOPLEFT", 42, -16)
+    row.srcIcon:SetPoint("TOPLEFT", 42, -28)
     row.src = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.src:SetPoint("TOPLEFT", 58, -15)
-    row.src:SetWidth(PW - 28 - 60)
-    row.src:SetHeight(23)
-    if row.src.SetMaxLines then row.src:SetMaxLines(2) end
-    if row.src.SetJustifyV then row.src:SetJustifyV("TOP") end
+    row.src:SetPoint("TOPLEFT", 58, -28)
+    row.src:SetSize(NAMEW - 16, 13)
+    if row.src.SetMaxLines then row.src:SetMaxLines(1) end
+    if row.src.SetWordWrap then row.src:SetWordWrap(false) end
     row.src:SetJustifyH("LEFT")
     row.src:SetTextColor(0.22, 0.14, 0.06)
     row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.who:SetPoint("TOPLEFT", 42, -37)
-    row.who:SetWidth(PW - 28 - 44)
+    row.who:SetPoint("TOPLEFT", 42, -41)
+    row.who:SetSize(NAMEW, 12)
+    if row.who.SetWordWrap then row.who:SetWordWrap(false) end
     row.who:SetJustifyH("LEFT")
-    if row.name.SetWordWrap then row.name:SetWordWrap(false) row.src:SetWordWrap(true) row.who:SetWordWrap(false) end
     if row.SetHighlightTexture then row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") end
     row:SetScript("OnEnter", ns.Safe(function(self) Tooltip(self) end))
     row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1489,25 +1657,38 @@ local function BuildUI()
     f.rows[i] = row
   end
 
-  -- page numbers and turning
-  f.pageL = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.pageL:SetPoint("BOTTOM", f, "BOTTOMLEFT", LX + PW / 2, 40)
-  f.pageR = f:CreateFontString(nil, "OVERLAY", "QuestFont")
-  f.pageR:SetPoint("BOTTOM", f, "BOTTOMLEFT", RX + PW / 2, 40)
+  -- pager strip below the list area: Prev, page numbers, "Page x of y", Next
+  f.pager = CreateFrame("Frame", nil, f)
+  f.pager:SetPoint("TOPLEFT", f, "TOPLEFT", LX, -PAGER_TOP)
+  f.pager:SetSize(RX + PW - LX, PAGER_H)
+  local line = f.pager:CreateTexture(nil, "ARTWORK")
+  line:SetColorTexture(0.42, 0.27, 0.10, 0.45)
+  line:SetPoint("TOPLEFT", f.pager, "TOPLEFT", 14, 0)
+  line:SetSize(RX + PW - LX - 28, 1)
+  f.pager.line = line
+  f.pageL = f.pager:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.pageL:SetPoint("CENTER", f.pager, "LEFT", PW / 2, 0)
+  f.pageR = f.pager:CreateFontString(nil, "OVERLAY", "QuestFont")
+  f.pageR:SetPoint("CENTER", f.pager, "LEFT", RX - LX + PW / 2, 0)
   f.pageL:SetTextColor(0.25, 0.15, 0.06)
   f.pageR:SetTextColor(0.25, 0.15, 0.06)
-  f.prev = UI.Button(f, "< Prev page", 90, 20, function() M.TurnPage(-1) end)
-  f.prev:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", LX + 12, 36)
-  f.next = UI.Button(f, "Next page >", 90, 20, function() M.TurnPage(1) end)
-  f.next:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", RX + PW - 12, 36)
-  f.progress = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  f.progress:SetPoint("BOTTOM", f, "BOTTOMLEFT", LX + PW + (RX - LX - PW) / 2, 42)
-  f.progress:SetTextColor(1, 0.82, 0.2)
-  f.trackH = 6 * RH
+  f.prev = UI.Button(f.pager, "< Prev page", 90, 20, function() M.TurnPage(-1) end)
+  f.prev:SetPoint("LEFT", f.pager, "LEFT", 12, 0)
+  f.next = UI.Button(f.pager, "Next page >", 90, 20, function() M.TurnPage(1) end)
+  f.next:SetPoint("RIGHT", f.pager, "RIGHT", -12, 0)
+  local plate = f.pager:CreateTexture(nil, "ARTWORK", nil, 1) -- parchment plate: the text straddles the spine
+  plate:SetColorTexture(0.87, 0.77, 0.57, 1)
+  plate:SetSize(96, 20)
+  plate:SetPoint("CENTER", f.pager, "CENTER", 0, 0)
+  f.pager.plate = plate
+  f.progress = f.pager:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.progress:SetPoint("CENTER", f.pager, "CENTER", 0, 0)
+  f.progress:SetTextColor(0.25, 0.15, 0.06)
+  f.trackH = PER_PAGE * RH
   f.track = f:CreateTexture(nil, "ARTWORK")
   f.track:SetColorTexture(0.25, 0.14, 0.07, 0.25)
   f.track:SetSize(3, f.trackH)
-  f.track:SetPoint("TOPLEFT", f, "TOPLEFT", RX + PW - 8, PY - 124)
+  f.track:SetPoint("TOPLEFT", f, "TOPLEFT", RX + PW - 8, -LIST_TOP)
   f.thumb = f:CreateTexture(nil, "OVERLAY")
   f.thumb:SetColorTexture(0.45, 0.28, 0.10, 0.9)
   f.thumb:SetSize(3, 30)
@@ -1518,10 +1699,6 @@ local function BuildUI()
     if (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then M.TurnPage(dir) else M.Scroll(dir) end
   end))
   f:SetScript("OnHide", function() M.CloseDropdowns() end)
-
-  f.credit = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  f.credit:SetPoint("BOTTOM", f, "BOTTOM", 0, 12)
-  f.credit:SetText("Data: LibCrafts (MIT) + Ackis Recipe List facts")
   f:SetScript("OnShow", ns.Safe(function() M.RequestPartner() M.Refresh() end))
   return f
 end

@@ -1,5 +1,14 @@
 # Duet Forever – changelog
 
+## 0.5.3 (2026-12-09) – recipe book layout
+- Back to the 0.5.0 look: the Blizzard spellbook parchment (Spellbook-Page-1) on the left page and the same texture mirrored on the right page (no Spellbook-Page-2, which rendered as a smeared strip), colour fill underneath as a fallback. No custom textures.
+- Bigger window (860x580). The page switcher (Prev, page numbers, "Page x of y", Next) sits on its own strip below the list, so the last row never overlaps it; rows per page are computed from the available height.
+- Text never runs into each other: each row is icon, name, "Skill N" in its own fixed right column, and one short source line. Long names use a smaller font and wrap to two lines instead of being cut with "..."; the source line is always one line.
+- Shorter rows: the source line shows only the single best source for your faction (trainer, vendor, quest, reputation, drop, world; the other faction's NPCs are filtered out), e.g. "Vendor: Kania (Silithus) +2 more". All sources, locations, quest ids and who knows it are in the hover tooltip; the green "Julcia knows it" line only appears when someone knows the recipe. The partner-list hint and the data footer are gone from the window.
+- The profession prefix is stripped from names: "Enchant Chest - Minor Intellect" is shown as "Chest - Minor Intellect" (also Pattern:, Plans:, Schematic:, Formula:, Recipe:, Manual:); tooltips and chat links keep the full name.
+- New Sort dropdown: Skill low-high (default), Skill high-low, Name A-Z; the choice is remembered.
+- Data credit: recipe data from LibCrafts (MIT) and Ackis Recipe List facts (see docs/RECIPE-DATA.md).
+
 ## 0.5.2 (2026-12-09) – full smoke test fixes
 - A "secret" partner name (UnitName in combat) could break /duet quests, /duet spec, /duet loot and the blessing button label; secret names are now ignored and the saved/session partner name is used.
 - New tests/smoke.lua: every /duet command and alias, every registered event (also with secret values), 60 s of OnUpdate, fuzzed addon messages of every type and every panel, in and out of combat.

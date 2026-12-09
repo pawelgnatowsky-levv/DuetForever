@@ -11,7 +11,26 @@ local chunk = assert(loadstring(harness .. [[
 local NAMES = { [2329] = "Elixir of Lion's Strength", [2330] = "Minor Healing Potion", [2331] = "Minor Mana Potion", [3492] = "Hammer of the Titans" }
 local function chat(c, pat) for _, m in ipairs(c.chat) do if m:find(pat, 1, true) then return true end end return false end
 local function clear(c) for i = #c.chat, 1, -1 do c.chat[i] = nil end end
-local function pre(env, _, c)
+local function pre(env, mk, c)
+  -- record geometry and textures of every frame / texture / font string (SetPoint offsets, SetSize, SetTexture, SetTexCoord)
+  local function instrument(o)
+    if rawget(o, "_inst") then return o end
+    rawset(o, "_inst", true)
+    rawset(o, "SetPoint", function(self, ...) local t = rawget(self, "pts") if not t then t = {} rawset(self, "pts", t) end t[#t + 1] = { ... } end)
+    rawset(o, "ClearAllPoints", function(self) rawset(self, "pts", nil) end)
+    rawset(o, "SetSize", function(self, w, h) self.w, self.h = w, h end)
+    rawset(o, "SetWidth", function(self, w) self.w = w end)
+    rawset(o, "SetHeight", function(self, h) self.h = h end)
+    rawset(o, "SetTexture", function(self, t) self.tex = t end)
+    rawset(o, "SetTexCoord", function(self, ...) self.coord = { ... } end)
+    rawset(o, "SetFontObject", function(self, n) self.fontObj = n end)
+    for _, k in ipairs({ "CreateTexture", "CreateFontString" }) do
+      rawset(o, k, function(self) return instrument(mk()) end)
+    end
+    return o
+  end
+  local cf = env.CreateFrame
+  env.CreateFrame = function(...) return instrument(cf(...)) end
   env.GetRealmName = function() return "Realm" end
   env.C_Spell.GetSpellName = function(id)
     if id == 2259 then return "Alchemy" elseif id == 2018 then return "Blacksmithing" end
@@ -469,6 +488,141 @@ do
   local order2 = Bk.TabOrder()
   check(order2[2].key == "Enchanting" and order2[2].own and not order2[3].own, "other professions' bookmarks are not own (greyed)")
   check(Bk.PER_PAGE == 6 and #bf.rows == 12, "6 entries per page")
+  -- 0.5.3 page art: Spellbook-Page-1 on the left, the same texture mirrored on the right, never Page-2
+  local pageTex = {}
+  for _, fr in ipairs(A.frames) do
+    for _, t in ipairs({ fr }) do
+      if t.tex and tostring(t.tex):find("Spellbook", 1, true) then pageTex[#pageTex + 1] = t end
+    end
+  end
+  local anyPage2, left, right = false, nil, nil
+  for _, t in ipairs(pageTex) do
+    if t.tex:find("Page-2", 1, true) then anyPage2 = true end
+    if t.coord and t.coord[1] == 1 and t.coord[2] == 0 then right = t elseif t.coord then left = t end
+  end
+  check(#pageTex == 0 or not anyPage2, "no Spellbook-Page-2 texture is used")
+  check(Bk.PAGE_TEX == "Interface\\Spellbook\\Spellbook-Page-1" and not Bk.PAGE_TEX:find("Page-2", 1, true), "page art is Spellbook-Page-1")
+  check(Bk.PAGE_COORD_MIRROR[1] == 1 and Bk.PAGE_COORD_MIRROR[2] == 0 and Bk.PAGE_COORD_MIRROR[3] == 0 and Bk.PAGE_COORD_MIRROR[4] == 1, "right page is mirrored: SetTexCoord(1, 0, 0, 1)")
+  check(Bk.PAGE_COORD[1] == 0 and Bk.PAGE_COORD[2] == 1, "left page is not mirrored")
+  check(right ~= nil and left ~= nil and right.tex == left.tex and right.tex == Bk.PAGE_TEX, "both pages use Page-1 (left plain, right mirrored)")
+  check(Bk.ART == nil and Bk.ApplyArt == nil, "custom cover/spread/bookmark/divider textures are gone")
+  local tf = io.open(SRC:match("^(.*)/DuetForever%.lua$") .. "/Textures/BookCover.tga", "rb")
+  check(tf == nil, "no DuetForever/Textures folder shipped")
+  check(rawget(bf, "status") == nil and rawget(bf, "credit") == nil, "no partner-list status line and no data credit footer in the window")
+  check(Bk.LAYOUT.LC + Bk.LAYOUT.CW <= Bk.LAYOUT.centre - 24 and Bk.LAYOUT.RC >= Bk.LAYOUT.centre + 24, "entries keep 24 px clear of the gutter")
+  check(Bk.LAYOUT.FW == 860 and Bk.LAYOUT.FH == 580, "bigger window 860x580")
+end
+
+-- 9. v0.5.3: layout, short names, best source, sorting ----------------------------------------------------------------
+do
+  local L = Bk.LAYOUT
+  -- geometry from the SetPoint offsets: the last row ends above the pager strip
+  local pagerTop = -bf.pager.pts[1][5]
+  check(pagerTop == L.PAGER_TOP, "pager strip is placed at the layout's pager top (" .. pagerTop .. ")")
+  local function rowBottom(row) return -row.pts[1][5] + row.h end
+  local worst = 0
+  for i = 1, #bf.rows do worst = math.max(worst, rowBottom(bf.rows[i])) end
+  check(worst <= pagerTop, "last row bottom (" .. worst .. ") is above the pager top (" .. pagerTop .. ")")
+  check(Bk.PER_PAGE == math.floor((L.PAGER_TOP - L.LIST_TOP) / L.RH) and #bf.rows == 2 * Bk.PER_PAGE, "rows per page computed from the available height")
+  check(-bf.rows[1].pts[1][5] >= L.LIST_TOP and -bf.rows[1].pts[1][5] > -bf.sortDD.button.pts[1][5], "list starts below the header controls")
+  check(bf.prev.pts and bf.progress.pts and bf.next.pts and bf.pageL.pts and bf.pageR.pts, "pager widgets are placed")
+  -- columns: the skill number has its own right column that name and source never enter
+  local r = bf.rows[1]
+  check(r.skill.pts[1][1] == "TOPRIGHT" and r.skill.w >= 60, "skill number is a fixed right column")
+  check(r.name.pts[1][2] + r.name.w <= L.CW - r.skill.w, "name box ends before the skill column")
+  check(r.src.pts[1][2] + r.src.w <= L.CW - r.skill.w, "source line ends before the skill column")
+  check(-r.src.pts[1][3] >= -r.name.pts[1][3] + r.name.h, "source line starts below the name box")
+  check(r.who.pts[1][3] < r.src.pts[1][3], "who-knows line is below the source line")
+
+  -- name prefixes
+  check(Bk.ShortName("Enchant Chest - Minor Intellect") == "Chest - Minor Intellect", "Enchant prefix stripped")
+  check(Bk.ShortName("Pattern: Red Linen Vest") == "Red Linen Vest" and Bk.ShortName("Plans: Dense Sharpening Stone") == "Dense Sharpening Stone", "Pattern / Plans stripped")
+  check(Bk.ShortName("Schematic: Goblin Rocket Boots") == "Goblin Rocket Boots" and Bk.ShortName("Formula: Enchant Bracer - Mana Regeneration") == "Enchant Bracer - Mana Regeneration", "Schematic / Formula stripped")
+  check(Bk.ShortName("Recipe: Elixir of X") == "Elixir of X" and Bk.ShortName("Manual: Heavy Silk Bandage") == "Heavy Silk Bandage", "Recipe / Manual stripped")
+  check(Bk.ShortName("Enchanted Thorium Bar") == "Enchanted Thorium Bar" and Bk.ShortName("Minor Wizard Oil") == "Minor Wizard Oil", "other names untouched")
+  local enc = Bk.Index().bySpell[7443] -- Enchant Chest - Minor Intellect
+  A.env.C_Spell.GetSpellName = (function(old) return function(id) if id == 7443 then return "Enchant Chest - Minor Intellect" end return old(id) end end)(A.env.C_Spell.GetSpellName)
+  Bk._resetNames() Bk.Index(true)
+  enc = Bk.Index().bySpell[7443]
+  check(Bk.PageName(enc):find("Chest - Minor Intellect", 1, true) and not Bk.PageName(enc):find("Enchant", 1, true), "row name has no Enchant prefix")
+  check(Bk.Name(enc) == "Enchant Chest - Minor Intellect" and Bk.ColorName(enc):find("Enchant Chest", 1, true), "full name kept for tooltip and chat links")
+
+  -- best source for the player's faction
+  local function R(locs) local rec = { spell = 1, item = 0, skill = 1, recipes = {}, locs = locs, prof = 1, types = "" } return rec end
+  local trainer = "Trainer: Vance Undergloom (Tirisfal Glades) [Horde], Alanna Raveneye (Teldrassil) [Alliance], Kitta Firewind (Elwynn Forest) [Alliance] +9 more"
+  local t1, l1, m1 = Bk.BestSource(R({ { t = "T", text = trainer } }), "Alliance")
+  check(t1 == "T" and l1 == "Trainer: Alanna Raveneye (Teldrassil)" and m1 == 1 + 9, "Alliance sees the Alliance trainer, not the Horde one: " .. l1 .. " +" .. m1)
+  local t2, l2 = Bk.BestSource(R({ { t = "T", text = trainer } }), "Horde")
+  check(t2 == "T" and l2 == "Trainer: Vance Undergloom (Tirisfal Glades)", "Horde sees the Horde trainer: " .. l2)
+  local ven = R({ { t = "V", text = "Vendor: Kania (Silithus), Thaddeus Webb (Undercity) [Horde]" }, { t = "W", text = "World drop (random mobs)" }, { t = "D", text = "Drop: Foo (Bar)" } })
+  local t3, l3, m3 = Bk.BestSource(ven, "Alliance")
+  check(t3 == "V" and l3 == "Vendor: Kania (Silithus)" and m3 == 2, "vendor beats drop and world; +2 more for the other sources: " .. l3 .. " +" .. m3)
+  local line = { Bk.SourceLine(ven, "Alliance") }
+  check(line[1] == "V" and line[2] == "Vendor: Kania (Silithus)" and line[3] == " +2 more", "source line text and suffix")
+  local t4, l4, m4 = Bk.BestSource(R({ { t = "W", text = "World drop (random mobs)" } }), "Alliance")
+  check(t4 == "W" and l4 == "World drop" and m4 == 0, "world drop is shortened to World drop: " .. tostring(l4) .. "/" .. tostring(m4))
+  local pr = R({ { t = "W", text = "World drop (random mobs)" }, { t = "R", text = "Reputation: Argent Dawn - Honored: Quartermaster (Tirisfal Glades)" },
+                 { t = "D", text = "Drop: Boss (Scholomance)" }, { t = "Q", text = "Quest #5 (Silithus)" } })
+  check(Bk.BestSource(pr, "Alliance") == "Q", "priority: quest beats reputation, drop, world")
+  table.remove(pr.locs, 4)
+  check(Bk.BestSource(pr, "Alliance") == "R" and select(2, Bk.BestSource(pr, "Alliance")) == "Reputation: Argent Dawn - Honored", "reputation shows faction and rank")
+  local onlyH = R({ { t = "R", text = "Reputation: Timbermaw Hold - Honored: Meilosh (Felwood) [Horde]" }, { t = "D", text = "Drop: Boss (Scholomance)" } })
+  local t5, l5, m5 = Bk.BestSource(onlyH, "Alliance")
+  check(t5 == "D" and l5 == "Drop: Boss (Scholomance)" and m5 == 0, "opposite-faction-only sources are skipped")
+  local onlyH2 = R({ { t = "T", text = "Trainer: Vance Undergloom (Tirisfal Glades) [Horde]" } })
+  local _, l6 = Bk.BestSource(onlyH2, "Alliance")
+  check(l6:find("Vance", 1, true) ~= nil, "when nothing fits the faction the first source is still shown")
+  local long = R({ { t = "T", text = "Trainer: Someone With A Very Long Name Indeed (Dustwallow Marsh), Other (Z) +10 more" } })
+  local _, ll, ls = Bk.SourceLine(long, "Alliance")
+  check(#ll + #ls <= Bk.MAX_SRC_CHARS and not (ll .. ls):find("...", 1, true), "long source line is shortened to one line without '...' (" .. ll .. ls .. ")")
+  -- the real data: no row ever shows the other faction's NPCs, and every line is short
+  local tooLong = 0
+  for _, rec in ipairs(Bk.Index().all) do
+    local _, lb, sf = Bk.SourceLine(rec, "Alliance")
+    if #lb + #sf > Bk.MAX_SRC_CHARS then tooLong = tooLong + 1 end
+  end
+  check(tooLong == 0, "every source line in the data fits one line (" .. tooLong .. " too long)")
+  -- rows use it
+  Bk.forceFaction = "Alliance"
+  Bk.SetProfession("Alchemy") Bk.SetMode("all") Bk.Refresh()
+  local rw = bf.rows[1]
+  local plain = rw.src.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  local _, lb, sf = Bk.SourceLine(rw.rec, "Alliance")
+  check(plain == lb .. sf and not rw.who.text:find("partner list", 1, true), "row source text is the one best-source line: " .. plain)
+  check(rw.skill.text:find("^Skill [%d?]+$") ~= nil, "row skill column holds only 'Skill N'")
+  Bk.forceFaction = nil
+
+  -- who-knows line only when someone knows it
+  local alch = Bk.Index().list[1]
+  check(Bk.WhoLine(alch[1]) == nil or Bk.WhoLine(alch[1]):find("know", 1, true), "who line only when someone knows the recipe")
+
+  -- sorting
+  Bk.SetProfession("Alchemy") Bk.SetMode("all")
+  check(Bk.state.sort == "skill", "default sort is Skill low-high")
+  local asc = true
+  for i = 2, #Bk.state.list do if Bk.state.list[i - 1].skill > Bk.state.list[i].skill then asc = false end end
+  check(asc, "Skill low-high")
+  Bk.SetSort("skillDesc")
+  local desc = true
+  for i = 2, #Bk.state.list do if Bk.state.list[i - 1].skill < Bk.state.list[i].skill then desc = false end end
+  check(desc and Bk.state.list[1].skill >= Bk.state.list[#Bk.state.list].skill and Bk.state.offset == 0, "Skill high-low")
+  Bk.SetSort("name")
+  local alpha = true
+  for i = 2, #Bk.state.list do
+    if Bk.ShortName(Bk.Name(Bk.state.list[i - 1])):lower() > Bk.ShortName(Bk.Name(Bk.state.list[i])):lower() then alpha = false end
+  end
+  check(alpha, "Name A-Z (by the shown name)")
+  check(A.ns.DB().bookSort == "name", "sort choice is remembered in the saved variables")
+  Bk.SetSort("bogus")
+  check(Bk.state.sort == "name", "unknown sort is ignored")
+  local sdd = bf.sortDD
+  check(sdd and sdd.labelFs.text == "Sort" and sdd.button.text == "Name A-Z", "Sort dropdown with label and current choice")
+  sdd.button.scripts.OnClick(sdd.button)
+  check(sdd.popup:IsShown() and #sdd.popup.items == 3 and sdd.popup.items[1].t1.text:find("Skill low-high", 1, true), "Sort list: 3 options")
+  sdd.popup.items[2].scripts.OnClick(sdd.popup.items[2])
+  check(Bk.state.sort == "skillDesc" and A.ns.DB().bookSort == "skillDesc" and bf.rows[1].rec == Bk.state.list[1], "choosing Skill high-low applies and saves")
+  Bk.SetSort("skill")
+  Bk.SetMode("missing")
 end
 if FAILED then os.exit(1) end
 ]]))

@@ -26,3 +26,5 @@ Locally, `scripts/build-release.sh` builds the zip (output in `dist/`).
 `scripts/run-tests.sh` runs all tests (run it from the repo root; it must end with `ALL OK`).
 
 The `tests/` folder holds Lua 5.1 simulations, e.g. `lua5.1 tests/sim.lua DuetForever/DuetForever.lua`.
+
+Recipe book data: LibCrafts-1.0 (MIT, Roman Kharitonov) and Ackis Recipe List facts, see docs/RECIPE-DATA.md.
