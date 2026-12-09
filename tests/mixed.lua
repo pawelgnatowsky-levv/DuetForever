@@ -41,7 +41,7 @@ check(A.env.DuetForeverDB.partner ~= nil, "polish name set")
 tick(5, { A, B })
 A.chat = {}
 B.env.SlashCmdList.DUETFOREVER("ping pull")
-tick(3, { A, B })
+tick(30, { A, B }) -- old peer has no ping priority: may wait behind its quest diff
 check(has(A, "BIG:Łucja"), "polish lowercase partner matches Łucja")
 -- hidden window seal path
 A.env.DuetForeverDB.shown = false

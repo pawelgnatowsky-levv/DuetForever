@@ -228,7 +228,7 @@ pumpFrame:SetScript("OnUpdate", function(self)
 end)
 
 -- wiadomosci, ktore mozna wyrzucic przy zatorze (i tak przyjda w nastepnej synchronizacji)
-local DROPPABLE = { GS = true, GD = true, ST = true, PG = true, PO = true }
+local DROPPABLE = { GS = true, GD = true, ST = true, PO = true }
 -- msg musi byc juz oczyszczony (pola przez Clean, separator "^"); front = na poczatek kolejki
 local function Enqueue(msg, front)
   if not IsInGroup() then return end
@@ -313,7 +313,7 @@ local function Ping(kind)
     ShowPing("(test, brak party) " .. myName, kind)
     return
   end
-  Send("PG", kind)
+  Enqueue("PG^" .. Clean(kind), true)                          -- pings jump the queue
   -- informacja zwrotna u nadawcy
   local who = (P.name or DB.partner or "partner")
   UIErrorsFrame:AddMessage("Wyslano do " .. who .. ": " .. PINGS[kind], 0.4, 0.8, 1)
@@ -1694,7 +1694,12 @@ end
 local function NormalizeName(s)
   s = Clean(s):gsub("^%s+", ""):gsub("%s+$", "")
   if s == "" then return nil end
-  return s:sub(1, 1):upper() .. s:sub(2)
+  local first, tail = s:match("^([%z\1-\127\194-\244][\128-\191]*)(.*)$")
+  if not first then return s end
+  local UPPER = { ["ą"]="Ą", ["ć"]="Ć", ["ę"]="Ę", ["ł"]="Ł", ["ń"]="Ń", ["ó"]="Ó", ["ś"]="Ś", ["ź"]="Ź", ["ż"]="Ż",
+    ["á"]="Á", ["à"]="À", ["â"]="Â", ["ä"]="Ä", ["é"]="É", ["è"]="È", ["ê"]="Ê", ["ë"]="Ë", ["í"]="Í", ["î"]="Î",
+    ["ï"]="Ï", ["ö"]="Ö", ["ô"]="Ô", ["ú"]="Ú", ["ü"]="Ü", ["û"]="Û", ["ñ"]="Ñ", ["ç"]="Ç", ["ø"]="Ø", ["å"]="Å", ["æ"]="Æ" }
+  return (UPPER[first] or first:upper()) .. tail
 end
 
 SLASH_DUETFOREVER1 = "/duet"
