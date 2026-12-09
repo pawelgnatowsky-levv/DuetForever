@@ -29,7 +29,7 @@ function ns.Flag(fn, ...)
   return v
 end
 local PREFIX = "DuetFvr"
-local VERSION = "0.3.4"
+local VERSION = "0.4.0"
 
 local DB                       -- SavedVariables (account)
 local CDB                      -- SavedVariablesPerCharacter (character profile)
@@ -41,7 +41,7 @@ local _, myClass = UnitClass("player")
 -- Utilities
 ---------------------------------------------------------------------------
 local function IsSecret(v) return issecretvalue ~= nil and issecretvalue(v) or false end
-local function Num(v) if v == nil or IsSecret(v) then return nil end return tonumber(v) end
+local function Num(v) if IsSecret(v) or v == nil then return nil end return tonumber(v) end
 local function Print(msg) DEFAULT_CHAT_FRAME:AddMessage("|cff66ccffDuet:|r " .. msg) end
 local function InCombat() return InCombatLockdown() or UnitAffectingCombat("player") end
 local function Clean(s) return (tostring(s or ""):gsub("[|%^\r\n%z]", "")) end
@@ -58,7 +58,7 @@ end
 -- name comparison: ignores realm and letter case ("julcia" == "Julcia-Realm")
 local FOLD = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł", ["Ń"] = "ń", ["Ó"] = "ó", ["Ś"] = "ś", ["Ź"] = "ź", ["Ż"] = "ż" }
 local function NameKey(n)
-  if n == nil or IsSecret(n) then return nil end
+  if IsSecret(n) or n == nil then return nil end
   n = tostring(n):match("^[^%-]+") or ""
   if n == "" then return nil end
   n = n:gsub("[\195\196\197][\128-\191]", function(ch) return FOLD[ch] or ch end)
@@ -289,6 +289,8 @@ local PINGS = {
 }
 -- old (v0.3.x, Polish) ping kinds map to the English ones; accepted on receive and in /duet ping
 ns.PingAlias = { czekaj = "wait", gotowe = "ready", chodz = "come" }
+-- on the wire these three keep their old names, so a v0.3.x partner still shows them (new clients map them back)
+ns.PingWire = { wait = "czekaj", ready = "gotowe", come = "chodz" }
 local lastPingShown = {}
 local function ShowPing(from, kind)
   kind = ns.PingAlias[kind] or kind
@@ -317,7 +319,7 @@ local function Ping(kind)
     ShowPing("(test, no party) " .. myName, kind)
     return
   end
-  Enqueue("PG^" .. Clean(kind), true)                          -- pings jump the queue
+  Enqueue("PG^" .. Clean(ns.PingWire[kind] or kind), true)                          -- pings jump the queue
   -- feedback for the sender
   local who = (P.name or DB.partner or "partner")
   UIErrorsFrame:AddMessage("Sent to " .. who .. ": " .. PINGS[kind], 0.4, 0.8, 1)
@@ -353,6 +355,8 @@ local dirty = true
 local function MarkDirty() dirty = true end
 
 local function ValidGoalId(id) return type(id) == "string" and id:match("^%d+$") and #id <= 16 end
+-- a peer may only add new goal ids (or tombstones) while the store is below this size (SavedVariables bound)
+local function GoalRoom() local n = 0 for _ in pairs(DB.goals) do n = n + 1 end return n < 200 end
 
 local function AddGoal(text)
   text = Utf8Cut(Clean(text), 180)
@@ -562,12 +566,13 @@ local function OnAddonMessage(prefix, text, channel, sender)
     if gtext == "" then return end
     local g = DB.goals[id]
     if g and g.deleted then return end              -- deleted on our side: do not resurrect
+    if not g and not GoalRoom() then return end
     local done = a[3] == "1"
     if cmd == "GS" and g then done = g.done or done end
     DB.goals[id] = { done = done, by = Utf8Cut(a[4] or "?", 24), text = gtext }
     MarkDirty()
   elseif cmd == "GD" then
-    if ValidGoalId(a[2]) then DB.goals[a[2]] = { deleted = time() } MarkDirty() end
+    if ValidGoalId(a[2]) and (DB.goals[a[2]] or GoalRoom()) then DB.goals[a[2]] = { deleted = time() } MarkDirty() end
   elseif cmd == "QR" then
     SendQuests()
   elseif cmd == "QS" then
@@ -998,7 +1003,7 @@ end
 local function MyMap()
   if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
   local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
-  if ok and m and not IsSecret(m) then return m end
+  if ok and not IsSecret(m) and m then return m end
 end
 
 -- distance in yards and angle (like GetPlayerFacing: 0 = north, counter-clockwise)
@@ -1293,7 +1298,7 @@ local function OnPlayerCast(spellID)
     warned5 = false
     -- out of combat we correct from the aura right away (Forever time, if different from 30 s)
     C_Timer.After(0.3, SyncSealFromAura)
-  elseif spellID == JUDGEMENT and not IsSecret(spellID) then
+  elseif not IsSecret(spellID) and spellID == JUDGEMENT then
     seal.expires = nil
   end
 end

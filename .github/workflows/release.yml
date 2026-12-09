@@ -1,7 +1,7 @@
 name: Release
 
-# Wydanie powstaje samo, gdy na main trafi nowa wersja w DuetForever/DuetForever.toc
-# (## Version), dla ktorej nie ma jeszcze wydania. Mozna tez uruchomic recznie.
+# The release is created automatically when a new version in DuetForever/DuetForever.toc
+# (## Version), for which no release exists yet, lands on main. It can also be started manually.
 on:
   push:
     branches: [main]
@@ -24,11 +24,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Zbuduj zip i release.json
+      - name: Build zip and release.json
         id: build
         run: scripts/build-release.sh >> "$GITHUB_OUTPUT"
 
-      - name: Opublikuj wydanie (jesli tej wersji jeszcze nie ma)
+      - name: Publish release (if this version does not exist yet)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.build.outputs.version }}

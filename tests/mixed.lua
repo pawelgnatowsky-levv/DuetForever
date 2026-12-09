@@ -48,6 +48,12 @@ A.chat = {}
 B.env.SlashCmdList.DUETFOREVER("ping czekaj")
 tick(30, { A, B })
 check(has(A, "BIG:Łucja: WAIT!"), "old Polish ping kind displays")
+for _, k in ipairs({ { "wait", "CZEKAJ" }, { "ready", "GOTOWE" }, { "come", "Chodz" } }) do
+  B.chat = {}
+  A.slash("ping " .. k[1])
+  tick(5, { A, B })
+  check(has(B, "BIG:Levv: " .. k[2]), "old peer shows new ping " .. k[1])
+end
 -- hidden window seal path
 A.env.DuetForeverDB.shown = false
 tick(2, { A, B })

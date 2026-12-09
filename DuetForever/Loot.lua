@@ -335,7 +335,7 @@ function L.MobLines(unit)
   local lvl = UnitLevel(unit)
   local okT, ctype = pcall(UnitCreatureType, unit)
   local tailor = PartnerHas("tail") and ns.PartnerName() or (L.myProfs.tail and "You") or nil
-  if tailor and okT and ctype and not IsSecret(ctype) and HUMANOID[ctype] and lvl and not IsSecret(lvl) and lvl > 0 then
+  if tailor and okT and not IsSecret(ctype) and ctype and HUMANOID[ctype] and not IsSecret(lvl) and lvl and lvl > 0 then
     local names = {}
     for _, c in pairs(CLOTH) do if lvl >= c[2] and lvl <= c[3] and c[1] ~= "Felcloth" then names[#names + 1] = c[1] end end
     table.sort(names)
@@ -379,7 +379,7 @@ local function OnItemTooltip(tt, data)
   local link
   if tt.GetItem then local ok, _, l = pcall(tt.GetItem, tt) if ok then link = l end end
   if not link and data and data.id then link = "item:" .. data.id end
-  if not link or IsSecret(link) then return end
+  if IsSecret(link) or not link then return end
   local ok, lines = pcall(L.Verdict, link)
   if ok then AddLines(tt, lines) end
 end
@@ -389,7 +389,7 @@ local function OnUnitTooltip(tt)
   if not db or db.lootTips == false then return end
   local unit
   if tt.GetUnit then local ok, _, u = pcall(tt.GetUnit, tt) if ok then unit = u end end
-  if not unit or IsSecret(unit) then return end
+  if IsSecret(unit) or not unit then return end
   local ok, lines = pcall(L.MobLines, unit)
   if ok then AddLines(tt, lines) end
 end

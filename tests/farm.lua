@@ -68,6 +68,22 @@ local route = Fm.Route()
 check(#route == 3, "route has 3 points (shared deduped): " .. #route)
 check(route[1].id == 1 and route[1].who == "both", "nearest first, shared by both")
 check(route[2].id == 3 and route[3].id == 2, "then partner's Q3, then far Q2")
+-- RS for a mob we know nothing about is ignored (peer cannot grow DB.farm), garbage QP is dropped
+B.fire("CHAT_MSG_ADDON", "DuetFvr", "RS^777777^300", "PARTY", "Levv")
+check(B.env.DuetForeverDB.farm[777777] == nil, "RS for unknown mob ignored")
+A.fire("CHAT_MSG_ADDON", "DuetFvr", "QP^1429^5:1.2.3:0.5,6:0.4:..,7:0.55:0.5", "PARTY", "Julcia")
+local okR, rt = pcall(Fm.Route)
+check(okR and #rt == 3, "malformed QP entries dropped: " .. tostring(okR and #rt or rt))
+-- many objectives: QP stays one message of whole entries
+local many = {}
+for i = 1, 40 do many[i] = { questID = 10000 + i, x = 0.123, y = 0.456 } end
+B.env.C_QuestLog.GetQuestsOnMap = function() return many end
+B.ns.Farm.SendPOIs()
+tick(3, { A, B })
+rt = Fm.Route()
+local got, whole = 0, true
+for _, p in ipairs(rt) do if p.who == "partner" then got = got + 1 if p.y ~= 0.456 then whole = false end end end
+check(got >= 10 and whole, "QP with many objectives: only whole entries (" .. got .. ")")
 -- panel
 A.slash("farm profit")
 local found

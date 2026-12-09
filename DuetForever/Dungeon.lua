@@ -146,7 +146,7 @@ end
 local function OnBossDown(bossName)
   if not bossName or IsSecret(bossName) then return end
   -- recording: every boss is a new step
-  if cur.recording and cur.rec then
+  if cur.recording and cur.rec and #cur.rec.steps < 50 then
     table.insert(cur.rec.steps, { boss = bossName, sub = GetSubZoneText and GetSubZoneText() or nil, hint = "" })
   end
   local steps = Dg.Current()
@@ -163,11 +163,11 @@ end
 local lastSub
 local function OnSubZone()
   local sub = GetSubZoneText and GetSubZoneText()
-  if not sub or IsSecret(sub) or sub == "" or sub == lastSub then return end
+  if IsSecret(sub) or not sub or sub == "" or sub == lastSub then return end
   lastSub = sub
   if cur.recording and cur.rec then
     local last = cur.rec.steps[#cur.rec.steps]
-    if not last or last.sub ~= sub then table.insert(cur.rec.steps, { sub = sub, hint = "Entering: " .. sub }) end
+    if (not last or last.sub ~= sub) and #cur.rec.steps < 50 then table.insert(cur.rec.steps, { sub = sub, hint = "Entering: " .. sub }) end
   end
   local steps = Dg.Current()
   if not steps then return end
@@ -218,7 +218,12 @@ end
 ns.handlers.DN = function(a)
   local key, text = a[2], ns.Utf8Cut(a[3] or "", 180)
   local db = DungeonDB()
-  if key and key:match("^%d+:%a*:%d+$") and db then db.notes[key] = text Dg.Refresh() end
+  if not key or not db then return end
+  -- only notes for the dungeon we are in, for a sane step: a peer must not grow DB.notes without bound
+  local id, step = key:match("^(%d+):%a*:(%d+)$")
+  if not id or tonumber(id) ~= cur.id or tonumber(step) > 50 then return end
+  db.notes[key] = text ~= "" and text or nil
+  Dg.Refresh()
 end
 
 ---------------------------------------------------------------------------

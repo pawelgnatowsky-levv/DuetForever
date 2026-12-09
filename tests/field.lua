@@ -69,6 +69,24 @@ check(onShow ~= nil, "tooltip OnShow hooked")
 if onShow then onShow(A.env.GameTooltip) end
 tick(3, { A, B })
 check(chat(B, "marked: Peacebloom"), "Julcia got herb pin")
+-- tooltip of a unit with a secret name: no error, nothing sent
+A.env.issecretvalue = function(v) return v == "SECRET" end
+A.env.GameTooltip.GetUnit = function() return "SECRET" end
+local s0 = A.sent
+local okT = pcall(onShow, A.env.GameTooltip)
+A.env.issecretvalue = nil
+check(okT, "tooltip hook safe with secret unit name")
+-- pin flood from the peer stays bounded
+for i = 1, 100 do A.fire("CHAT_MSG_ADDON", "DuetFvr", "HB^Herb" .. i .. "^herb^1429^0.5^0.5", "PARTY", "Julcia") end
+A.fire("CHAT_MSG_ADDON", "DuetFvr", "HB^Old^ruda^1429^0.5^0.5", "PARTY", "Julcia")
+check(chat(A, "marked: Old"), "old v0.3.4 HB kind accepted")
+local pinsShown = 0
+A.env.WorldMapFrame = { IsShown = function() return true end, GetMapID = function() return 1429 end,
+  GetCanvas = function() return A.env.UIParent end }
+A.env.UIParent.GetWidth = function() return 100 end A.env.UIParent.GetHeight = function() return 100 end
+local nFrames = #A.frames
+tick(1, { A })
+check(#A.frames - nFrames <= 40 * 3, "pin frames bounded (" .. (#A.frames - nFrames) .. ")")
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua", DIR .. "/Field.lua" } }, { __index = _G })); chunk()

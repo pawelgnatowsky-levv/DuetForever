@@ -1,102 +1,109 @@
 # Duet Forever – changelog
 
-## 0.3.4 (2026-12-07) – poprawka bledu przy klikaniu moba
-- Funkcje gry, ktore w Forever moga zwracac wartosci "secret" (UnitIsDead, UnitIsPlayer, UnitCanAttack, UnitExists przy celu, nameplate'ach i tooltipie moba), sprawdzane bezpiecznie (ns.Flag).
-- Wszystkie zdarzenia i odswiezanie w modulach oraz strzalka/licznik seala dzialaja przez ns.Safe: blad nie wyskakuje okienkiem, tylko raz w czacie jako "Duet blad (prosze zglos)".
+## 0.4.0 (2026-12-09) – English, settings panel, minimap button, review fixes
+- Whole addon is now in English: code, in-game text, help and slash commands. Old Polish commands still work as aliases.
+- New settings panel (Esc > Options > AddOns > Duet Forever, or /duet options) with checkboxes for every option, and a draggable minimap button (left click: window, right click: settings; /duet minimap hides it).
+- Pings jump the message queue, so they arrive at once even during a quest sync.
+- Partner names starting with a Polish letter (e.g. /duet partner łucja) now match.
+- Review fixes: limits on data a partner can send (goals, farm stats, notes, pins, quest route points), safer handling of secret values, quest route message never cut mid-entry, modules no longer see stale partner data after a partner change.
 
-## 0.3.3 (2026-12-07) – nawigacja w lochach 35-50 dla tanka (nowy plik Dungeon.lua)
-- Gra nie podaje pozycji w lochach, wiec etap trasy ustalany jest z zabitych bossow (ENCOUNTER_END, BOSS_KILL, smierc celu), nazwy podstrefy i przyciskow Dalej/Wstecz.
-- Gotowe trasy z wskazowkami: Scarlet Monastery (Library, Armory, Cathedral, Graveyard: /duet loch skrzydlo), Razorfen Downs, Uldaman, Zul'Farrak, Maraudon, Sunken Temple.
-- Nowe lochy Forever (Drowned City, Krol'dok Stronghold, Alcaz Island Prison) i kazdy inny bez trasy: addon nagrywa trase przy pierwszym przejsciu (bossowie + podstrefy) i prowadzi po niej nastepnym razem.
-- Krok i notatki (/duet loch notatka) synchronizuja sie z partnerem (DS, DN).
+## 0.3.4 (2026-12-07) – fix for an error when clicking a mob
+- Game functions that may return "secret" values in Forever (UnitIsDead, UnitIsPlayer, UnitCanAttack, UnitExists on a target, nameplates and the mob tooltip) are checked safely (ns.Flag).
+- All events and refreshes in the modules, and the arrow/seal counter, run through ns.Safe: an error no longer pops up a window; it is shown once in chat as "Duet error (please report)".
+
+## 0.3.3 (2026-12-07) – navigation in dungeons 35-50 for the tank (new file Dungeon.lua)
+- The game does not give positions in dungeons, so the route stage is determined from killed bosses (ENCOUNTER_END, BOSS_KILL, death of the target), the subzone name, and the Next/Back buttons.
+- Ready-made routes with hints: Scarlet Monastery (Library, Armory, Cathedral, Graveyard: /duet loch skrzydlo), Razorfen Downs, Uldaman, Zul'Farrak, Maraudon, Sunken Temple.
+- New Forever dungeons (Drowned City, Krol'dok Stronghold, Alcaz Island Prison) and any other dungeon without a route: the addon records the route on the first run (bosses + subzones) and follows it next time.
+- Step and notes (/duet loch notatka) sync with the partner (DS, DN).
 - Test: tests/dungeon.lua.
 
-## 0.3.2 (2026-12-07) – respawn, oplacalnosc, trasa questow, poprawka przyciskow (nowy plik Farm.lua)
-- Respawn obozow: zabicia (cel, loot) zapisywane jako obozy; odliczanie na mapie swiata, minimapie i w panelu /duet farma. Czas respawnu uczy sie z obserwacji (mediana), synchronizowany z partnerem (KL, RS). Domyslnie 5 min.
-- Oplacalnosc mobow: XP/min i zloto/min (pieniadze + wartosc lootu: vendor albo AH) na typ moba; w tooltipie moba i w zakladce "Farma".
-- Trasa questow: cele questow z mapy (twoje i partnera, QP), kolejnosc "najblizszy nastepny", zakladka "Trasa" i zolta strzalka (/duet trasa).
-- Poprawka: przyciski pingow maja szerokosc liczona z napisu (nic nie wychodzi poza ramke), tooltip z opisem i potwierdzenie "Wyslano do ..."; ostrzezenie, gdy partner nie ma addonu.
+## 0.3.2 (2026-12-07) – respawn, profitability, quest route, button fix (new file Farm.lua)
+- Camp respawn: kills (target, loot) saved as camps; countdown on the world map, minimap and in the /duet farma panel. Respawn time is learned from observations (median), synced with the partner (KL, RS). Default 5 min.
+- Mob profitability: XP/min and gold/min (money + loot value: vendor or AH) per mob type; in the mob tooltip and in the "Farm" tab.
+- Quest route: quest objectives from the map (yours and the partner's, QP), "nearest next" order, "Route" tab and yellow arrow (/duet trasa).
+- Fix: ping buttons have a width calculated from the label (nothing sticks out of the frame), tooltip with a description and a "Sent to ..." confirmation; warning when the partner has no addon.
 - Test: tests/farm.lua.
 
-## 0.3.1 (2026-12-07) – tank, rare'y, cooldowny, zloto, ziola (nowy plik Field.lua)
-- Tank: kazde z was wykrywa aggro na sobie i wysyla AG; paladyn dostaje alarm "Mob bije: Julcia!". Przypomnienie o Righteous Fury w lochach (i wszedzie z /duet tank on).
-- Rare/elita: alarm z dzwiekiem u obojga i pinezka na mapie swiata (plus waypoint w TomTom, jesli jest). Elity opcjonalnie: /duet rare elity.
-- Wspolne cooldowny: ikony waznych CD partnera pod panelem (Levv: Lay on Hands, Divine Shield, BoP, Divine Intervention, Hammer of Justice; Julcia: Innervate, Rebirth, Dash, Barkskin, Frenzied Regeneration).
-- Zloto duetu pod panelem, /duet zloto: co wystawic na AH, ile za szare, razem w duecie.
-- Ziola i rudy: najechanie myszka na wezel wysyla pinezke partnerowi (na 15 min).
+## 0.3.1 (2026-12-07) – tank, rares, cooldowns, gold, herbs (new file Field.lua)
+- Tank: each of you detects aggro on yourself and sends AG; the paladin gets an alert "Mob attacking: Julcia!". Reminder about Righteous Fury in dungeons (and everywhere with /duet tank on).
+- Rare/elite: alarm with sound for both of you and a pin on the world map (plus a TomTom waypoint, if present). Elites optionally: /duet rare elity.
+- Shared cooldowns: icons of the partner's important CDs under the panel (Levv: Lay on Hands, Divine Shield, BoP, Divine Intervention, Hammer of Justice; Julcia: Innervate, Rebirth, Dash, Barkskin, Frenzied Regeneration).
+- Duo gold under the panel, /duet zloto: what to list on the AH, how much the grey items are worth, combined in the duo.
+- Herbs and ores: hovering the mouse over a node sends a pin to the partner (for 15 min).
 - Test: tests/field.lua.
 
-## 0.3.0 (2026-12-07) – loot, profesje, dropy na mobach (nowy plik Loot.lua)
-- Tooltip przedmiotu: czy to upgrade dla Ciebie czy dla partnera i kto roluje (wagi: ret paladyn / feral druid, porownanie z zalozonym ekwipunkiem; partner wysyla swoj ekwipunek przez EQ).
-- Materialy: cloth (Linen–Runecloth, Felcloth) dla Tailoringu i materialy do Enchantingu oznaczone "Potrzebne: Julcia (...)". Profesje wykrywane automatycznie i wysylane partnerowi (PR). Wlasna lista: /duet material [link].
-- Werdykt: sprzedaj u vendora / wystaw na AH (ceny z Auctionatora) / daj do disenchantu (szacowana wartosc materialow z DE).
-- Tooltip moba: jaki cloth moze dropic humanoid na tym poziomie + dropy zapamietane z lootu (procent na zabicie).
-- /duet dlajulci: lista z toreb (materialy, do disenchantu, upgrade dla partnera). /duet profesje, /duet loot [on/off].
-- Rdzen: API dla modulow (ns.handlers, ns.slash, ns.help, ns.onLoad). Test: tests/loot.lua.
+## 0.3.0 (2026-12-07) – loot, professions, mob drops (new file Loot.lua)
+- Item tooltip: whether it is an upgrade for you or for the partner, and who rolls (weights: ret paladin / feral druid, comparison with equipped gear; the partner sends their gear via EQ).
+- Materials: cloth (Linen–Runecloth, Felcloth) for Tailoring and enchanting materials marked "Needed: Julcia (...)". Professions are detected automatically and sent to the partner (PR). Own list: /duet material [link].
+- Verdict: sell to vendor / list on AH (prices from Auctionator) / disenchant (estimated value of the materials from DE).
+- Mob tooltip: what cloth a humanoid at this level may drop + drops remembered from loot (percent per kill).
+- /duet dlajulci: list from bags (materials, items to disenchant, upgrades for the partner). /duet profesje, /duet loot [on/off].
+- Core: API for modules (ns.handlers, ns.slash, ns.help, ns.onLoad). Test: tests/loot.lua.
 
-## 0.2.4 (2026-12-07) – seal, SOS, gdzie jest partner
-- Paladyn: licznik seala (ikona + pasek z odliczaniem, zloty -> pomaranczowy -> czerwony, puls w ostatnich 5 s). W walce czas liczony od rzucenia seala, poza walka korygowany z aury; Judgement konczy licznik. W walce bez seala: wyszarzona ikona "BRAK SEALA". /duet sealtimer [on/off/dzwiek], /duet sealtest. Shift + przeciagnij.
-- Przycisk SOS w rogu panelu i /duet ping sos: u partnera czerwony alarm z dzwiekiem.
-- Gdzie jest partner: strzalka na ekranie z odlegloscia (auto od 40 jardow), pulsujaca pinezka w kolorze klasy na mapie swiata i wyrazna kropka na minimapie (na krawedzi, gdy partner jest dalej). Pozycja z gry, a gdy jej nie ma, z wiadomosci PO od partnera (co ~3 s w ruchu, poza lochami). W lochach gra nie podaje pozycji. /duet strzalka auto/on/off, /duet mapa [on/off].
+## 0.2.4 (2026-12-07) – seal, SOS, where the partner is
+- Paladin: seal counter (icon + bar with countdown, gold -> orange -> red, pulse in the last 5 s). In combat the time is counted from casting the seal; outside combat it is corrected from the aura; Judgement ends the counter. In combat without a seal: a greyed-out "NO SEAL" icon. /duet sealtimer [on/off/dzwiek], /duet sealtest. Shift + drag.
+- SOS button in the corner of the panel and /duet ping sos: a red alarm with sound on the partner's side.
+- Where the partner is: an on-screen arrow with the distance (auto from 40 yards), a pulsing pin in the class colour on the world map and a clear dot on the minimap (at the edge, when the partner is farther). Position comes from the game, and when it is not available, from PO messages from the partner (every ~3 s while moving, outside dungeons). In dungeons the game gives no position. /duet strzalka auto/on/off, /duet mapa [on/off].
 - Test: tests/seal-sos-locator.lua.
 
-## 0.2.3 (2026-12-07) – poprawki po szybkim review 0.2.2
+## 0.2.3 (2026-12-07) – fixes after a quick review of 0.2.2
 
-- Status do partnera (ST) nie wychodzi, gdy XP albo mana sa "secret" (walka), takze przy wymuszonym wysylaniu (awans, HI). Wczesniej partner dostawal 0% XP i tracil linie "Mana w formie".
-- Status idzie tez w walce co 15 s, gdy wartosci sa czytelne, oraz 3 s po zmianie formy druida: partner szybciej widzi mane w formie kota.
-- W kolejce czeka najwyzej jeden status (nowszy zastepuje starszy), wiec zmiany formy nie opozniaja pingow.
-- Kolejka ma twardy limit 80 wiadomosci.
-- UNIT_DISPLAYPOWER rejestrowany tylko dla gracza (RegisterUnitEvent), nie dla kazdej jednostki.
+- Status to the partner (ST) is not sent when XP or mana are "secret" (combat), also when sending is forced (level-up, HI). Previously the partner got 0% XP and lost the "Mana in form" line.
+- Status also goes out in combat every 15 s when the values are readable, and 3 s after a druid form change: the partner sees cat-form mana sooner.
+- At most one status waits in the queue (a newer one replaces an older one), so form changes do not delay pings.
+- The queue has a hard limit of 80 messages.
+- UNIT_DISPLAYPOWER is registered only for the player (RegisterUnitEvent), not for every unit.
 
-## 0.2.1 (2026-12-07) – tylko poprawki, bez nowych funkcji
+## 0.2.1 (2026-12-07) – only fixes, no new features
 
-Wysylanie wiadomosci (addon chat)
-- Kolejka trzyma sie limitu serwera (10 wiadomosci na prefix, +1/s): bufor 6, potem ~1/s. 0.2.0 wysylal 5/s i gubil wiadomosci bez slowa.
-- Sprawdzany jest wynik SendAddonMessage. Przy "za szybko" albo blokadzie (AddOnMessageLockdown) wiadomosc czeka i idzie ponownie.
-- Kolejka stoi, gdy klient blokuje addon chat (C_RestrictedActions: Chat / Encounter, walka z bossem).
-- Kanal INSTANCE_CHAT tylko gdy stala LE_PARTY_CATEGORY_INSTANCE istnieje i gracz nie jest w zwyklym party.
-- Te same wiadomosci w kolejce nie dubluja sie. Przy zatorze wypadaja tylko synchronizacja i status, nigdy HI/QR/QS/QE.
-- Wiele GROUP_ROSTER_UPDATE pod rzad daje jedno HI. Odpowiedzi na HI i QR sa ograniczone do 1/10 s, ale opoznione, nie gubione.
-- Status (ST) idzie tylko po zmianie albo raz na minute zamiast co 15 s.
-- Lista questow idzie w paczkach (kilka questow w jednym QI): ~3 wiadomosci zamiast 20+.
-- Zgodnosc z partnerem na 0.2.0: do starej wersji idzie GA i po jednym questcie na QI.
+Sending messages (addon chat)
+- The queue keeps to the server limit (10 messages per prefix, +1/s): buffer of 6, then ~1/s. 0.2.0 sent 5/s and silently lost messages.
+- The SendAddonMessage result is checked. On "too fast" or a lockdown (AddOnMessageLockdown) the message waits and is sent again.
+- The queue stops when the client blocks addon chat (C_RestrictedActions: Chat / Encounter, boss fight).
+- The INSTANCE_CHAT channel is used only when the constant LE_PARTY_CATEGORY_INSTANCE exists and the player is not in a regular party.
+- The same messages in the queue do not duplicate. When congested, only sync and status are dropped, never HI/QR/QS/QE.
+- Several GROUP_ROSTER_UPDATE events in a row give one HI. Replies to HI and QR are limited to 1/10 s, but delayed, not lost.
+- Status (ST) is sent only on change, or once a minute instead of every 15 s.
+- The quest list is sent in batches (several quests in one QI): ~3 messages instead of 20+.
+- Compatibility with the partner on 0.2.0: GA and one quest per QI are sent to the old version.
 
-Odbior i walidacja
-- Wiadomosci tylko z kanalow PARTY/RAID/INSTANCE_CHAT i tylko od osoby z naszej grupy.
-- Wszystkie pola od partnera czyszczone (bez kodow |c, |T itd.), liczby sprawdzane zakresem, klasa tylko z RAID_CLASS_COLORS.
-- Naprawiony blad Lua "table index is nil" przy zlym QI/GA/GD.
-- Pingi od partnera: ten sam ping max raz na 1,5 s.
+Receiving and validation
+- Messages only from PARTY/RAID/INSTANCE_CHAT channels, and only from a person in our group.
+- All fields from the partner are cleaned (no |c, |T etc. codes), numbers are checked by range, class only from RAID_CLASS_COLORS.
+- Fixed the Lua error "table index is nil" on a bad QI/GA/GD.
+- Pings from the partner: the same ping at most once per 1.5 s.
 
 Partner
-- Automatycznie wykryty partner nie jest juz zapisywany na stale (0.2.0 zapisywal pierwsza osobe z addonem dla calego konta). Na stale tylko /duet partner <Imie>. Jednorazowo przy aktualizacji zapisany partner jest czyszczony (z podpowiedzia w czacie).
-- Porownanie imion bez wielkosci liter i realmu (takze polskie litery). "/duet partner julcia" dziala.
-- Dane partnera (mana, poziom, questy) czyszczone, gdy wyjdzie z grupy albo zmieni sie partner.
-- W raidzie nie zgadujemy partnera po "party1".
+- An automatically detected partner is no longer saved permanently (0.2.0 saved the first person with the addon for the whole account). Permanent only via /duet partner <Name>. Once on update, a saved partner is cleared (with a hint in chat).
+- Name comparison ignores case and realm (including Polish letters). "/duet partner julcia" works.
+- Partner data (mana, level, quests) is cleared when leaving the group or when the partner changes.
+- In a raid we do not guess the partner from "party1".
 
-Wspolne cele
-- Usuniety cel nie wraca po synchronizacji od partnera, ktory byl offline (znacznik usuniecia przez 30 dni).
-- Synchronizacja (nowe GS) laczy stan: "zrobione" wygrywa. Jawne zmiany dalej przez GA. 0.2.0 potrafil zamienic stany miejscami.
-- Cele synchronizowane po poznaniu wersji partnera (w odpowiedzi na HI).
-- Teksty przycinane bez rozcinania polskich liter (UTF-8).
+Shared goals
+- A removed goal does not come back after a sync from a partner who was offline (deletion marker kept for 30 days).
+- Sync (new GS) merges state: "done" wins. Explicit changes still go through GA. 0.2.0 could swap states around.
+- Goals are synced after the partner's version is known (in reply to HI).
+- Texts are trimmed without splitting multi-byte UTF-8 characters.
 
 /duet questy
-- QR idzie na poczatek kolejki. Po 45 s komunikat, ze partner jeszcze nie odpowiedzial; spozniona odpowiedz (do 3 min) i tak sie pokaze.
+- QR goes to the front of the queue. After 45 s a message says the partner has not replied yet; a late reply (up to 3 min) still shows.
 
-Wydajnosc
-- UNIT_AURA tylko dla gracza i partnera; zdarzenia oznaczaja "do odswiezenia", okno rysuje sie max 5x/s (i co 1 s).
-- Lista questow liczona raz i trzymana do QUEST_LOG_UPDATE (0.2.0 skanowal ja co sekunde i przy kazdej aurze).
-- Ukryte okno nic nie liczy poza alarmem seala.
+Performance
+- UNIT_AURA only for the player and the partner; events mean "needs refresh", and the window draws at most 5x/s (and every 1 s).
+- The quest list is computed once and kept until QUEST_LOG_UPDATE (0.2.0 scanned it every second and on every aura).
+- A hidden window computes nothing except the seal alarm.
 
-Okno i przycisk blessingu
-- Przycisk blessingu wiaze czlonka grupy z jego tokenem (party1...), wiec w walce nie rzuca blessingu na zlego gracza po zmianie celu. Dla obcego celu w walce etykieta "(walka)" i podpowiedz w tooltipie.
-- Przycisk tworzony po walce, jesli /reload byl w walce (bez ADDON_ACTION_BLOCKED).
-- Mana druida pokazywana tylko w trybie duet; okno i przycisk nie wyjada poza ekran.
-- XP/h: pierwszy odczyt przy wejsciu do swiata, odczyty 0/0 ignorowane (zawyzone XP/h po zalogowaniu).
-- Wartosci "secret" (imie, GUID, online) sprawdzane przed porownaniem.
-- Nazwy czarow odswiezane po SPELLS_CHANGED.
+Window and blessing button
+- The blessing button binds a group member to their token (party1...), so in combat it does not cast blessing on the wrong player after a target change. For a foreign target in combat, a "(combat)" label and a tooltip hint.
+- The button is created after combat if /reload happened in combat (without ADDON_ACTION_BLOCKED).
+- Druid mana is shown only in duo mode; the window and button do not go off screen.
+- XP/h: first reading when entering the world; 0/0 readings are ignored (inflated XP/h after login).
+- "secret" values (name, GUID, online) are checked before comparison.
+- Spell names are refreshed after SPELLS_CHANGED.
 
-Paczka
-- Usuniety przypadkowy plik luac.out. Wersja 0.2.1 w TOC i w kodzie.
+Package
+- Removed an accidental luac.out file. Version 0.2.1 in the TOC and in the code.
 
 ## 0.2.2
-- Druid: osobny pasek many widoczny w formie kota i niedzwiedzia (pod ramka postaci, Shift + przeciagnij, aby przesunac). Wlacz/wylacz: /duet kotmana [on/off].
+- Druid: a separate mana bar, visible in cat and bear form (under the character frame, Shift + drag to move). Enable/disable: /duet kotmana [on/off].

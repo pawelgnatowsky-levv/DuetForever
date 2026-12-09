@@ -1,26 +1,28 @@
 # Duet Forever
 
-Addon do **World of Warcraft: Forever** (interface 16001) do grania w duecie i solo: partner, pingi, wspólne cele, porównanie questów, przypomnienia o buffach i sealach.
+Addon for **World of Warcraft: Forever** (interface 16001) for playing in a duo and solo: partner, pings, shared goals, quest comparison, buff and seal reminders.
 
-## Instalacja przez WowUp (zalecane)
+## Installation via WowUp (recommended)
 
-1. Zainstaluj [WowUp](https://wowup.io) i dodaj w nim klienta **World of Warcraft: Forever**.
-2. W WowUp: **Get Addons → Install from URL**, wklej adres tego repozytorium i kliknij **Import**.
-3. Aktualizacje pojawią się w zakładce **My Addons** jak w każdym innym addonie.
+1. Install [WowUp](https://wowup.io) and add your **World of Warcraft: Forever** client in it.
+2. In WowUp: **Get Addons → Install from URL**, paste this repository's address and click **Import**.
+3. Updates will appear in the **My Addons** tab, like for any other addon.
 
-## Instalacja ręczna
+## Manual installation
 
-Pobierz `DuetForever-<wersja>-forever.zip` z [Releases](../../releases) i rozpakuj do
-`World of Warcraft/_forever_/Interface/AddOns/` (powstanie folder `DuetForever`).
+Download `DuetForever-<version>-forever.zip` from [Releases](../../releases) and unpack it to
+`World of Warcraft/_forever_/Interface/AddOns/` (this creates the `DuetForever` folder).
 
-## Wydawanie nowej wersji
+## Releasing a new version
 
-1. Zmień `## Version:` w `DuetForever/DuetForever.toc` i dopisz sekcję w `DuetForever/CHANGELOG.md` (`## <wersja> (data) – opis`).
-2. Commit i push na `main`.
-3. GitHub Actions (`.github/workflows/release.yml`) zobaczy nową wersję, zbuduje `DuetForever-<wersja>-forever.zip` i `release.json` (flavor `forever`) i opublikuje wydanie z tagiem `v<wersja>`. WowUp pokaże aktualizację automatycznie. Push bez zmiany wersji nic nie wydaje.
+1. Change `## Version:` in `DuetForever/DuetForever.toc` and add a section to `DuetForever/CHANGELOG.md` (`## <version> (date) – description`).
+2. Commit and push to `main`.
+3. GitHub Actions (`.github/workflows/release.yml`) sees the new version, builds `DuetForever-<version>-forever.zip` and `release.json` (flavor `forever`), and publishes a release tagged `v<version>`. WowUp shows the update automatically. A push without a version change releases nothing.
 
-Lokalnie zip buduje `scripts/build-release.sh` (wynik w `dist/`).
+Locally, `scripts/build-release.sh` builds the zip (output in `dist/`).
 
-## Testy
+## Tests
 
-`tests/` to symulacje w Lua 5.1, np. `lua5.1 tests/sim.lua DuetForever/DuetForever.lua`.
+`scripts/run-tests.sh` runs all tests (run it from the repo root; it must end with `ALL OK`).
+
+The `tests/` folder holds Lua 5.1 simulations, e.g. `lua5.1 tests/sim.lua DuetForever/DuetForever.lua`.

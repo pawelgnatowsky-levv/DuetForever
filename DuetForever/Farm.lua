@@ -176,6 +176,11 @@ end
 ns.handlers.RS = function(a)
   local npc, sec = ns.NumIn(a[2], 1, 1e8), ns.NumIn(a[3], 45, 1800)
   if not npc or not sec then return end
+  -- only mobs we already know (own kill or a camp from KL): a peer must not grow DB.farm without bound
+  local db = FarmDB()
+  local known = db.farm[npc] ~= nil
+  for _, c in ipairs(db.camps) do if c.npc == npc then known = true break end end
+  if not known then return end
   local s = NpcStats(npc)
   table.insert(s.samples, sec)
   while #s.samples > 9 do table.remove(s.samples, 1) end
@@ -275,9 +280,14 @@ function Fm.SendPOIs()
   local map = ns.MyMap()
   if not map or not IsInGroup() then return end
   local parts = {}
-  for _, p in ipairs(MyQuestPOIs(map)) do parts[#parts + 1] = string.format("%d:%.3f:%.3f", p.id, p.x, p.y) end
-  -- max ~20 objectives per message (250 bytes)
-  local msg = "QP^" .. map .. "^" .. table.concat(parts, ",", 1, math.min(#parts, 18))
+  local msg = "QP^" .. map .. "^"
+  -- as many whole objectives as fit in one message (Enqueue cuts at 250 bytes, which would break the last entry)
+  for _, p in ipairs(MyQuestPOIs(map)) do
+    local entry = string.format("%d:%.3f:%.3f", p.id, p.x, p.y)
+    if #msg + #entry + 1 > 250 then break end
+    parts[#parts + 1] = entry
+    msg = "QP^" .. map .. "^" .. table.concat(parts, ",")
+  end
   Enqueue(msg)
 end
 ns.handlers.QP = function(a)
@@ -285,7 +295,8 @@ ns.handlers.QP = function(a)
   partnerPOI = {}
   if not map then return end
   for id, x, y in tostring(a[3] or ""):gmatch("(%d+):([%d%.]+):([%d%.]+)") do
-    partnerPOI[#partnerPOI + 1] = { id = tonumber(id), x = tonumber(x), y = tonumber(y), map = map, who = "partner" }
+    id, x, y = ns.NumIn(id, 1, 1e7), ns.NumIn(x, 0, 1), ns.NumIn(y, 0, 1)
+    if id and x and y and #partnerPOI < 30 then partnerPOI[#partnerPOI + 1] = { id = id, x = x, y = y, map = map, who = "partner" } end
   end
 end
 

@@ -35,6 +35,9 @@ check(Dg._cur().step == 4, "manual back")
 A.slash("dungeon note turn left past the statue")
 tick(3, { A, B })
 check(txt(B, "turn left past the statue"), "note synced to partner panel")
+B.fire("CHAT_MSG_ADDON", "DuetFvr", "DN^4242:x:3^spam", "PARTY", "Levv")
+B.fire("CHAT_MSG_ADDON", "DuetFvr", "DN^70::999^spam", "PARTY", "Levv")
+check(B.env.DuetForeverDB.notes["4242:x:3"] == nil and B.env.DuetForeverDB.notes["70::999"] == nil, "DN for other dungeon / bad step ignored")
 -- new dungeon without a route: recording
 inst = { "Krol'dok Stronghold", "party", 1, "Normal", 5, 0, false, 99901 }
 Dg._enter()

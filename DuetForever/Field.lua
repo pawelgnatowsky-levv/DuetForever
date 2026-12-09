@@ -21,6 +21,7 @@ end
 ---------------------------------------------------------------------------
 local pins, pinPool = {}, {}
 local function AddPin(map, x, y, label, r, g, b, ttl)
+  if #pins >= 40 then table.remove(pins, 1) end -- bounded: a flood of RA/HB must not create endless pins/frames
   pins[#pins + 1] = { map = map, x = x, y = y, label = label, r = r, g = g, b = b, expires = Now() + (ttl or 600) }
   if TomTom and TomTom.AddWaypoint then
     pcall(TomTom.AddWaypoint, TomTom, map, x, y, { title = "Duet: " .. label, persistent = false, minimap = true, world = true })
@@ -87,7 +88,7 @@ local lastAggroSent, lastAggroShown = 0, 0
 local function CheckMyAggro()
   if not IsInGroup() or not ns.PartnerUnit() then return end
   local ok, st = pcall(UnitThreatSituation, "player")
-  if not ok or st == nil or IsSecret(st) then return end
+  if not ok or IsSecret(st) or st == nil then return end
   if st >= 2 and Now() - lastAggroSent > 3 then
     lastAggroSent = Now()
     Enqueue("AG^1")
@@ -316,7 +317,7 @@ local function BuildNodeNames()
   end
 end
 local function NodeKind(text)
-  if not text or IsSecret(text) then return nil end
+  if IsSecret(text) or not text then return nil end
   if NODE_NAMES[text] then return NODE_NAMES[text] end
   if text:find(" Vein$") or text:find(" Deposit$") then return "ore" end
   return nil
@@ -325,7 +326,9 @@ end
 local sentNodes = {}
 local function OnWorldTooltip()
   local db = ns.DB()
-  if not db or db.nodePins == false or not GameTooltip or GameTooltip:GetUnit() then return end
+  if not db or db.nodePins == false or not GameTooltip then return end
+  local unitName = GameTooltip:GetUnit()
+  if IsSecret(unitName) or unitName then return end
   local line = GameTooltipTextLeft1
   local text = line and line:GetText()
   local kind = NodeKind(text)
@@ -397,7 +400,7 @@ table.insert(ns.onLoad, function()
   BuildCDNames()
   BuildNodeNames()
   CreateCDFrame()
-  if GameTooltip and GameTooltip.HookScript then pcall(GameTooltip.HookScript, GameTooltip, "OnShow", OnWorldTooltip) end
+  if GameTooltip and GameTooltip.HookScript then pcall(GameTooltip.HookScript, GameTooltip, "OnShow", ns.Safe(OnWorldTooltip)) end
 end)
 
 local function Toggle(key, rest, label, store)

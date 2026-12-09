@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Duet Forever
-## Notes: Granie w duecie i solo: partner, pingi, wspolne cele, porownanie questow, przypomnienia o buffach i sealach.
-## Author: Levv & Julcia (prototyp: Claude)
-## Version: 0.3.4
+## Notes: Duo and solo play: partner, pings, shared goals, quest comparison, buff and seal reminders.
+## Author: Levv & Julcia (prototype: Claude)
+## Version: 0.4.0
 ## SavedVariables: DuetForeverDB
 ## SavedVariablesPerCharacter: DuetForeverCharDB
 

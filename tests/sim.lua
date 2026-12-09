@@ -206,6 +206,13 @@ local ok, err = pcall(function()
 end)
 check(ok, "malformed messages handled " .. tostring(err))
 check(B.env.DuetForeverDB.goals["123"] == nil, "whisper from stranger ignored")
+-- a flood of new goal ids / tombstones from the peer must not grow SavedVariables without bound
+for i = 1, 300 do
+  B.fire("CHAT_MSG_ADDON", "DuetFvr", "GA^" .. (9000 + i) .. "^0^Levv^spam", "PARTY", "Levv")
+  B.fire("CHAT_MSG_ADDON", "DuetFvr", "GD^" .. (19000 + i), "PARTY", "Levv")
+end
+local total = 0 for _ in pairs(B.env.DuetForeverDB.goals) do total = total + 1 end
+check(total <= 200, "goal store bounded under flood (" .. total .. ")")
 
 -- partner case-insensitive
 A.slash("partner julcia")
