@@ -641,7 +641,7 @@ ns.slash.heal = function(rest)
     Print("/duet heal auto|on|off, lock|unlock, scale <0.6-1.6|up|down>, reset")
   end
 end
-table.insert(ns.help, "/duet heal [auto/on/off] - click-heal frames (auto = Restoration), lock/unlock, scale, reset")
+table.insert(ns.help, { cat = "healing", text = "/duet heal [auto/on/off] - click-heal frames (auto = Restoration), lock/unlock, scale, reset" })
 
 table.insert(ns.onLoad, function()
   local db = DB()

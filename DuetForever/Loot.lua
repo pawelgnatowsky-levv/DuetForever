@@ -497,5 +497,5 @@ ns.slash.loot = function(rest)
 end
 ns.slash.material = ns.slash.mat
 ns.slash.profesje = ns.slash.profs
-table.insert(ns.help, "/duet forpartner - what from your bags to give the partner (materials, disenchant, upgrades)")
-table.insert(ns.help, "/duet mat [link], /duet profs [enchanting tailoring], /duet loot [on/off]")
+table.insert(ns.help, { cat = "loot", text = "/duet forpartner - what from your bags to give the partner (materials, disenchant, upgrades)" })
+table.insert(ns.help, { cat = "loot", text = "/duet mat [link], /duet profs [enchanting tailoring], /duet loot [on/off]" })

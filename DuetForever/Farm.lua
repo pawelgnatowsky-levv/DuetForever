@@ -337,12 +337,14 @@ end
 -- Look: "Farm" panel (camps + profitability + route), same style as the Duet panel
 ---------------------------------------------------------------------------
 local GOLD = { 1, 0.82, 0.2 }
-local panel
+local panel -- content frame of the journal page "list" (tabs Camps / Farm / Route)
+local J = ns.UI and ns.UI.Journal
+local FARM_TABS = { camps = true, farm = true, route = true }
 local function Row(parent, i)
   local r = CreateFrame("Frame", nil, parent)
   r:SetHeight(18)
-  r:SetPoint("TOPLEFT", 8, -46 - (i - 1) * 20)
-  r:SetPoint("RIGHT", -8, 0)
+  r:SetPoint("TOPLEFT", 0, -(i - 1) * 20)
+  r:SetPoint("RIGHT", 0, 0)
   r.bar = CreateFrame("StatusBar", nil, r)
   r.bar:SetAllPoints()
   r.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
@@ -359,43 +361,17 @@ local function Row(parent, i)
   return r
 end
 
-local function CreatePanel()
-  panel = CreateFrame("Frame", "DuetFarmPanel", UIParent, "BackdropTemplate")
-  panel:SetSize(260, 230)
-  local cdb = ns.CDB()
-  if cdb.farmPos then panel:SetPoint(cdb.farmPos[1], UIParent, cdb.farmPos[2], cdb.farmPos[3], cdb.farmPos[4])
-  else panel:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60) end
-  panel:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                      tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-  panel:SetBackdropColor(0.03, 0.03, 0.05, 0.85)
-  panel:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.8)
-  panel:SetMovable(true)
-  panel:EnableMouse(true)
-  panel:RegisterForDrag("LeftButton")
-  panel:SetScript("OnDragStart", panel.StartMoving)
-  panel:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local p, _, rel, x, y = self:GetPoint()
-    ns.CDB().farmPos = { p, rel, x, y }
-  end)
-  panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  panel.title:SetPoint("TOPLEFT", 10, -8)
-  panel.tabs = {}
-  local names = { { "Camps", "camps" }, { "Farm", "farm" }, { "Route", "route" } }
-  for i, t in ipairs(names) do
-    local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    b:SetSize(52, 16)
-    b:SetPoint("TOPRIGHT", -8 - (3 - i) * 54, -26)
-    b:SetText(t[1])
-    b:GetFontString():SetFontObject("GameFontHighlightSmall")
-    b:SetScript("OnClick", function() ns.CDB().farmTab = t[2] Fm.Refresh() end)
-    panel.tabs[i] = b
-  end
+-- the journal (UI.lua) creates the window; here we only fill the shared content frame
+local function BuildPage(content)
+  panel = content
   panel.rows = {}
   for i = 1, 10 do panel.rows[i] = Row(panel, i) end
-  panel.foot = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  panel.foot:SetPoint("BOTTOMLEFT", 10, 8)
-  panel:SetShown(cdb.farmShown == true)
+  panel.foot = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  panel.foot:SetPoint("BOTTOMLEFT", 0, 0)
+  panel.foot:SetPoint("BOTTOMRIGHT", 0, 0)
+  panel.foot:SetJustifyH("LEFT")
+  panel.foot:SetJustifyV("BOTTOM")
+  panel.foot:SetHeight(24)
 end
 
 local function SetRow(r, left, right, frac, cr, cg, cb)
@@ -471,15 +447,26 @@ local function FillRoute()
   return n
 end
 
-function Fm.Refresh()
-  if not panel or not panel:IsShown() then return end
+local TITLES = { camps = "Camp respawns", farm = "Mob profitability", route = "Quest route" }
+local function Render(tab)
+  if not panel then return nil end
   for _, r in ipairs(panel.rows) do r:Hide() end
-  local tab = ns.CDB().farmTab or "camps"
-  local titles = { camps = "Camp respawns", farm = "Mob profitability", route = "Quest route" }
-  panel.title:SetText("|cffffd100" .. titles[tab] .. "|r")
+  if not FARM_TABS[tab] then tab = "camps" end
+  J.SetSubtitle("|cffffd100" .. TITLES[tab] .. "|r", "list")
   local n
   if tab == "farm" then n = FillFarm() elseif tab == "route" then n = FillRoute() else n = FillCamps() end
-  panel:SetHeight(76 + math.max(n, 1) * 20)
+  return math.max(n, 1) * 20 + 30
+end
+if J then
+  J.AddTab("camps", "Camps", "list")
+  J.AddTab("farm", "Farm", "list")
+  J.AddTab("route", "Route", "list")
+  J.Page("list", BuildPage, Render, "DuetFarmPanel")
+end
+
+function Fm.Refresh()
+  if not J or not J.IsOn("list") then return end
+  J.RefreshPage("list")
 end
 
 ---------------------------------------------------------------------------
@@ -589,7 +576,17 @@ end
 local function CreateRouteArrow()
   routeArrow = CreateFrame("Frame", "DuetRouteArrow", UIParent)
   routeArrow:SetSize(40, 50)
-  routeArrow:SetPoint("TOP", UIParent, "TOP", 0, -235)
+  local pos = ns.CDB().routeArrowPos
+  if pos then routeArrow:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else routeArrow:SetPoint("TOP", UIParent, "TOP", 0, -235) end
+  routeArrow:SetMovable(true)
+  routeArrow:EnableMouse(true)
+  routeArrow:RegisterForDrag("LeftButton")
+  routeArrow:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
+  routeArrow:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local p, _, rel, x, y = self:GetPoint()
+    ns.CDB().routeArrowPos = { p, rel, x, y }
+  end)
   routeArrow.arrow = routeArrow:CreateTexture(nil, "ARTWORK")
   routeArrow.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
   routeArrow.arrow:SetVertexColor(1, 0.82, 0.2)
@@ -648,7 +645,6 @@ end))
 table.insert(ns.onLoad, function()
   FarmDB()
   OnXP()
-  CreatePanel()
   CreateRouteArrow()
   -- add profitability and respawn to the mob tooltip (Loot.lua)
   if ns.Loot and ns.Loot.MobLines then
@@ -666,23 +662,27 @@ end)
 ns.slash.farm = function(rest)
   local cdb = ns.CDB()
   rest = rest:lower()
-  if rest == "camps" or rest == "respawn" or rest == "obozy" then cdb.farmTab = "camps" cdb.farmShown = true
-  elseif rest == "profit" or rest == "zysk" or rest == "oplacalnosc" then cdb.farmTab = "farm" cdb.farmShown = true
-  elseif rest == "route" or rest == "trasa" then cdb.farmTab = "route" cdb.farmShown = true
+  local tab
+  if rest == "camps" or rest == "respawn" or rest == "obozy" then tab = "camps"
+  elseif rest == "profit" or rest == "zysk" or rest == "oplacalnosc" then tab = "farm"
+  elseif rest == "route" or rest == "trasa" then tab = "route"
   elseif rest == "pins" or rest == "piny" then cdb.campPins = cdb.campPins == false Print("Camp markers on the map: " .. (cdb.campPins ~= false and "on" or "off")) return
   elseif rest == "reset" then local db = FarmDB() db.farm, db.camps = {}, {} Print("Farm data cleared") return
-  else cdb.farmShown = not cdb.farmShown end
-  panel:SetShown(cdb.farmShown)
+  end
+  if not J then Print("The journal window is not available.") return end
+  if tab then J.Open(tab)
+  elseif J.IsShown() and FARM_TABS[J.current] then J.Hide()
+  else J.Open(FARM_TABS[cdb.farmTab] and cdb.farmTab or "camps") end
   Fm.Refresh()
 end
 ns.slash.farma = ns.slash.farm
 ns.slash.route = function(rest)
   local cdb = ns.CDB()
-  if rest == "off" then cdb.routeArrow = false else cdb.routeArrow = true cdb.farmTab = "route" cdb.farmShown = true panel:Show() end
+  if rest == "off" then cdb.routeArrow = false else cdb.routeArrow = true if J then J.Open("route") end end
   Print("Arrow to the next quest objective: " .. (cdb.routeArrow and "on" or "off"))
   Fm.SendPOIs()
   Fm.Refresh()
 end
 ns.slash.trasa = ns.slash.route
-table.insert(ns.help, "/duet farm [camps/profit/route/pins/reset] - camp respawns, mob profitability, quest route")
-table.insert(ns.help, "/duet route [off] - arrow to the nearest quest objective (yours and your partner's)")
+table.insert(ns.help, { cat = "farm", text = "/duet farm [camps/profit/route/pins/reset] - camp respawns, mob profitability, quest route" })
+table.insert(ns.help, { cat = "farm", text = "/duet route [off] - arrow to the nearest quest objective (yours and your partner's)" })

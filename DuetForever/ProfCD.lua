@@ -210,7 +210,7 @@ ns.slash.profcd = function(rest)
   M.Report()
 end
 ns.slash.cds, ns.slash.profcds = ns.slash.profcd, ns.slash.profcd
-table.insert(ns.help, "/duet profcd (cds) - profession cooldowns of all your characters, /duet profcd notify on|off - login notice")
+table.insert(ns.help, { cat = "alts", text = "/duet profcd (cds) - profession cooldowns of all your characters, /duet profcd notify on|off - login notice" })
 
 local last = 0
 local ev = CreateFrame("Frame")

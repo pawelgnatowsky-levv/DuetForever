@@ -1820,6 +1820,7 @@ SlashCmdList.DUETFOREVER = function(msg)
     DB.pos = nil F:ClearAllPoints() F:SetPoint("LEFT", UIParent, "LEFT", 30, 80)
     Print("Window position reset")
   else
+    if ns.UI and ns.UI.Help then ns.UI.Help("") return end -- UI.lua: categorised help
     Print("Commands:")
     Print("/duet - show/hide the window (drag with the mouse to move)")
     Print("/duet partner <Name> - set the partner permanently (empty = automatic)")
@@ -1833,7 +1834,7 @@ SlashCmdList.DUETFOREVER = function(msg)
     Print("/duet arrow auto / on / off, /duet map [on/off] - where your partner is")
     if myClass == "PALADIN" then Print("/duet sealtimer [on/off/sound], /duet sealtest - seal timer") end
     if myClass == "PALADIN" then Print("/duet bless - blessing per class, /duet blessbtn - show/hide the button") end
-    for _, line in ipairs(ns.help) do Print(line) end
+    for _, line in ipairs(ns.help) do Print(type(line) == "table" and line.text or line) end
     Print("/duet reset - reset the window position")
   end
 end

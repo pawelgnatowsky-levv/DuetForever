@@ -77,6 +77,11 @@ mb.scripts.OnUpdate(mb, 0.1)
 check(type(DB.minimapAngle) == "number", "angle saved: " .. tostring(DB.minimapAngle))
 mb.scripts.OnDragStop(mb)
 check(mb.scripts.OnUpdate == nil, "drag stop clears OnUpdate")
+check(O.moveBtn ~= nil, "Move frames button exists")
+O.moveBtn.scripts.OnClick(O.moveBtn)
+check(A.ns.UI.IsLayout(), "Move frames button starts layout mode")
+O.moveBtn.scripts.OnClick(O.moveBtn)
+check(not A.ns.UI.IsLayout(), "Move frames button again ends it")
 if FAILED then os.exit(1) end
 ]]))
 local function pre(env, mk, c)
@@ -95,4 +100,4 @@ local function pre(env, mk, c)
   -- CheckButton / Button helpers the sim frames do not know
   env.UICheckButtonTemplate = nil
 end
-setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Options.lua" }, PRE = pre }, { __index = _G })); chunk()
+setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Options.lua" }, PRE = pre }, { __index = _G })); chunk()

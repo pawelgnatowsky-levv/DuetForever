@@ -304,4 +304,4 @@ ns.slash.spec = function(rest)
   Print(pn .. ": " .. (S.partner and S.Title(S.partner) or "unknown (needs Duet Forever with this version)"))
   Print(S.summary or "No spec defaults applied yet.")
 end
-table.insert(ns.help, "/duet spec - your and your partner's spec and what was adjusted, /duet spec heal [on/off]")
+table.insert(ns.help, { cat = "class", text = "/duet spec - your and your partner's spec and what was adjusted, /duet spec heal [on/off]" })

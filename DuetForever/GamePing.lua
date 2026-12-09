@@ -109,4 +109,4 @@ ns.slash.gamepings = function(rest)
   G.Apply()
   if ns.MarkDirty then ns.MarkDirty() end
 end
-table.insert(ns.help, "/duet gamepings [on/off] - row of built-in game ping buttons (Attack, Warn, OMW, Assist)")
+table.insert(ns.help, { cat = "pings", text = "/duet gamepings [on/off] - row of built-in game ping buttons (Attack, Warn, OMW, Assist)" })

@@ -124,6 +124,18 @@ local function BuildPanel()
     ly = y - 128
   end
   Label(panel, "Minimap button: /duet minimap.   Commands: /duet help", "GameFontHighlightSmall", 16, ly)
+  -- layout mode: green overlay on every Duet frame (UI.lua)
+  Label(panel, "Window positions", "GameFontNormal", 16, ly - 30)
+  local mv = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  mv:SetSize(110, 22)
+  mv:SetPoint("TOPLEFT", panel, "TOPLEFT", 120, ly - 26)
+  mv:SetText("Move frames")
+  mv:SetScript("OnClick", ns.Safe(function()
+    if ns.UI and ns.UI.IsLayout() then Run("lock") return end
+    Run("unlock")
+    if ns.UI and ns.UI.IsLayout() and SettingsPanel and SettingsPanel.Hide then pcall(SettingsPanel.Hide, SettingsPanel) end
+  end))
+  O.moveBtn = mv
   panel:SetScript("OnShow", ns.Safe(O.Refresh))
   panel.refresh = O.Refresh
   if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
@@ -183,13 +195,16 @@ local function BuildMinimapButton()
   border:SetPoint("TOPLEFT", mb, "TOPLEFT", 0, 0)
   border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
   mb:SetScript("OnClick", ns.Safe(function(_, btn)
-    if btn == "RightButton" then O.Open() else Run("") end
+    if btn == "RightButton" then O.Open()
+    elseif IsShiftKeyDown() then Run("journal")
+    else Run("") end
   end))
   mb:SetScript("OnEnter", ns.Safe(function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine("Duet Forever")
-    GameTooltip:AddLine("Left click: show/hide the window", 1, 1, 1)
+    GameTooltip:AddLine("Left click: show/hide the partner panel", 1, 1, 1)
     GameTooltip:AddLine("Right click: options", 1, 1, 1)
+    GameTooltip:AddLine("Shift + click: Duet Journal (camps, farm, route, dungeon)", 1, 1, 1)
     GameTooltip:AddLine("Drag: move around the minimap", 0.7, 0.7, 0.7)
     local rdy = ns.ProfCD and ns.ProfCD.ReadyText and ns.ProfCD.ReadyText()
     if rdy then GameTooltip:AddLine("Ready on alts: " .. rdy, 0.25, 1, 0.25, true) end
@@ -216,7 +231,7 @@ ns.slash.minimap = function()
   O.UpdateMinimap()
   ns.Print("Minimap button: " .. (DB().minimapHide and "hidden" or "shown"))
 end
-table.insert(ns.help, "/duet options - settings panel, /duet minimap - show/hide the minimap button")
+table.insert(ns.help, { cat = "settings", text = "/duet options - settings panel, /duet minimap - show/hide the minimap button" })
 
 table.insert(ns.onLoad, function()
   BuildPanel()

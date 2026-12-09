@@ -36,7 +36,7 @@ env.InCombatLockdown = function() return combat end
 env.IsShiftKeyDown = function() return true end
 local H = B.ns.Heal
 check(H ~= nil, "Heal module loaded")
-check(#B.ns.help > 0 and (function() for _, l in ipairs(B.ns.help) do if l:find("/duet heal", 1, true) then return true end end end)(), "help line present")
+check(#B.ns.help > 0 and (function() for _, l in ipairs(B.ns.help) do if (type(l) == "table" and l.text or l):find("/duet heal", 1, true) then return true end end end)(), "help line present")
 local DB = B.ns.DB()
 check(DB.healFrames == "auto", "default mode auto")
 tick(1, { A, B })
@@ -173,4 +173,4 @@ B.slash("heal")
 check(chat(B, "Heal frames: mode auto"), "status line")
 if FAILED then os.exit(1) end
 ]]))
-setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Spec.lua", DIR .. "/Heal.lua" } }, { __index = _G })); chunk()
+setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/Spec.lua", DIR .. "/Heal.lua" } }, { __index = _G })); chunk()

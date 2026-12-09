@@ -426,5 +426,5 @@ ns.slash.zloto = ns.slash.gold
 ns.slash.sprzedaj = ns.slash.gold
 ns.slash.nodes = function(rest) Toggle("nodePins", rest, "Sending herbs and ore to partner") end
 ns.slash.ziola = ns.slash.nodes
-table.insert(ns.help, "/duet tank [on/off/alarm], /duet rare [on/off/elites], /duet cd [on/off] - tank, rares, partner cooldowns")
-table.insert(ns.help, "/duet gold (or sell) - duet gold and what to list on AH, /duet nodes [on/off] - herb and ore pins for partner")
+table.insert(ns.help, { cat = "partner", text = "/duet tank [on/off/alarm], /duet rare [on/off/elites], /duet cd [on/off] - tank, rares, partner cooldowns" })
+table.insert(ns.help, { cat = "loot", text = "/duet gold (or sell) - duet gold and what to list on AH, /duet nodes [on/off] - herb and ore pins for partner" })

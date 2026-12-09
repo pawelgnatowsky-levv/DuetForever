@@ -91,4 +91,4 @@ for _, fr in ipairs(A.frames) do if type(fr.text) == "string" and fr.text:find("
 check(found ~= nil, "farm panel row: " .. tostring(found))
 if FAILED then os.exit(1) end
 ]]))
-setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua" } }, { __index = _G })); chunk()
+setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua" } }, { __index = _G })); chunk()

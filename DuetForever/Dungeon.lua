@@ -229,100 +229,99 @@ end
 ---------------------------------------------------------------------------
 -- Dungeon panel (same style as the Duet panel)
 ---------------------------------------------------------------------------
-local P
-local function CreatePanel()
-  P = CreateFrame("Frame", "DuetDungeonPanel", UIParent, "BackdropTemplate")
-  P:SetSize(290, 150)
-  local cdb = ns.CDB()
-  if cdb.dungeonPos then P:SetPoint(cdb.dungeonPos[1], UIParent, cdb.dungeonPos[2], cdb.dungeonPos[3], cdb.dungeonPos[4])
-  else P:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -220, -200) end
-  P:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                  tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-  P:SetBackdropColor(0.03, 0.03, 0.05, 0.88)
-  P:SetBackdropBorderColor(1, 0.82, 0.2, 0.8)
-  P:SetMovable(true)
-  P:EnableMouse(true)
-  P:RegisterForDrag("LeftButton")
-  P:SetScript("OnDragStart", P.StartMoving)
-  P:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local p, _, rel, x, y = self:GetPoint()
-    ns.CDB().dungeonPos = { p, rel, x, y }
-  end)
-  P.title = P:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  P.title:SetPoint("TOPLEFT", 10, -8)
-  P.progress = CreateFrame("StatusBar", nil, P)
-  P.progress:SetPoint("TOPLEFT", 10, -26)
-  P.progress:SetPoint("RIGHT", -10, 0)
-  P.progress:SetHeight(6)
-  P.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-  P.progress:SetStatusBarColor(1, 0.82, 0.2)
-  local bg = P.progress:CreateTexture(nil, "BACKGROUND") bg:SetAllPoints() bg:SetColorTexture(0, 0, 0, 0.6)
-  P.now = P:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-  P.now:SetPoint("TOPLEFT", 10, -38)
-  P.now:SetPoint("RIGHT", -10, 0)
-  P.now:SetJustifyH("LEFT")
-  P.hint = P:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  P.hint:SetPoint("TOPLEFT", P.now, "BOTTOMLEFT", 0, -4)
-  P.hint:SetPoint("RIGHT", -10, 0)
-  P.hint:SetJustifyH("LEFT")
-  P.nextLine = P:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  P.nextLine:SetPoint("TOPLEFT", P.hint, "BOTTOMLEFT", 0, -6)
-  P.nextLine:SetPoint("RIGHT", -10, 0)
-  P.nextLine:SetJustifyH("LEFT")
-  local function Btn(label, x, fn)
-    local b = CreateFrame("Button", nil, P, "UIPanelButtonTemplate")
-    b:SetText(label)
-    b:GetFontString():SetFontObject("GameFontHighlightSmall")
-    b:SetSize(math.max(50, (b:GetFontString():GetStringWidth() or 40) + 16), 20)
-    b:SetPoint("BOTTOMLEFT", x, 8)
-    b:SetScript("OnClick", fn)
-    return b
-  end
-  P.back = Btn("Back", 8, function() Advance(cur.step - 1, true) end)
-  P.fwd = Btn("Next", 70, function() Advance(cur.step + 1, true) end)
-  P.rec = P:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  P.rec:SetPoint("BOTTOMRIGHT", -10, 12)
-  P:Hide()
+local D -- content frame of the journal tab "Dungeon" (UI.lua)
+local J = ns.UI and ns.UI.Journal
+local autoFor -- instance id for which the tab was opened automatically
+local LIVE = { "progress", "now", "hint", "nextLine", "back", "fwd", "rec" }
+
+local function BuildPage(c)
+  local UI = ns.UI
+  D = c
+  D.progress = CreateFrame("StatusBar", nil, c)
+  D.progress:SetPoint("TOPLEFT", 0, 0)
+  D.progress:SetPoint("RIGHT", 0, 0)
+  D.progress:SetHeight(6)
+  D.progress:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  D.progress:SetStatusBarColor(UI.GOLD[1], UI.GOLD[2], UI.GOLD[3])
+  local bg = D.progress:CreateTexture(nil, "BACKGROUND") bg:SetAllPoints() bg:SetColorTexture(0, 0, 0, 0.6)
+  D.now = UI.Text(c, "big")
+  D.now:SetPoint("TOPLEFT", 0, -12)
+  D.now:SetPoint("RIGHT", 0, 0)
+  D.hint = UI.Text(c, "body")
+  D.hint:SetPoint("TOPLEFT", D.now, "BOTTOMLEFT", 0, -4)
+  D.hint:SetPoint("RIGHT", 0, 0)
+  D.nextLine = UI.Text(c, "dim")
+  D.nextLine:SetPoint("TOPLEFT", D.hint, "BOTTOMLEFT", 0, -6)
+  D.nextLine:SetPoint("RIGHT", 0, 0)
+  D.back = UI.Button(c, "Back", 56, 20, function() Advance(cur.step - 1, true) end)
+  D.back:SetPoint("BOTTOMLEFT", 0, 0)
+  D.fwd = UI.Button(c, "Next", 56, 20, function() Advance(cur.step + 1, true) end)
+  D.fwd:SetPoint("BOTTOMLEFT", 62, 0)
+  D.rec = UI.Text(c, "title", "RIGHT")
+  D.rec:SetPoint("BOTTOMRIGHT", 0, 4)
+  D.idle = UI.Text(c, "dim")
+  D.idle:SetPoint("TOPLEFT", 0, -4)
+  D.idle:SetPoint("RIGHT", 0, 0)
+  D.idle:SetText("Not inside a dungeon. The route for a dungeon loads by itself when you enter it, and this tab opens.")
 end
 
-function Dg.Refresh()
-  if not P then return end
-  local cdb = ns.CDB()
-  if not cur.id or cdb.dungeonPanel == false then P:Hide() return end
-  P:Show()
+-- fills the tab; returns the content height
+local function Fill()
+  if not D then return nil end
   local db = DungeonDB()
+  local live = cur.id ~= nil
+  for _, k in ipairs(LIVE) do D[k]:SetShown(live) end
+  D.idle:SetShown(not live)
+  if not live then
+    J.SetSubtitle("|cffffd100Dungeon|r", "dungeon")
+    return 44
+  end
   local steps, name = Dg.Current()
   if cur.recording then
     local n = cur.rec and #cur.rec.steps or 0
-    P.title:SetText("|cffffd100" .. ((cur.rec and cur.rec.name) or "Dungeon") .. "|r")
-    P.progress:SetMinMaxValues(0, 1) P.progress:SetValue(0)
-    P.now:SetText("Recording route")
-    P.hint:SetText("Saving bosses and subzones in order (" .. n .. "). The route is ready once you leave the dungeon.")
-    P.nextLine:SetText("Step note: /duet dungeon note <text>")
-    P.rec:SetText("|cffff4040REC|r")
-    P:SetHeight(150)
-    return
+    J.SetSubtitle("|cffffd100" .. ((cur.rec and cur.rec.name) or "Dungeon") .. "|r", "dungeon")
+    D.progress:SetMinMaxValues(0, 1) D.progress:SetValue(0)
+    D.now:SetText("Recording route")
+    D.hint:SetText("Saving bosses and subzones in order (" .. n .. "). The route is ready once you leave the dungeon.")
+    D.nextLine:SetText("Step note: /duet dungeon note <text>")
+    D.rec:SetText("|cffff4040REC|r")
+    return 110
   end
-  P.rec:SetText("")
+  D.rec:SetText("")
   local total = steps and #steps or 0
-  P.title:SetText("|cffffd100" .. (name or "Dungeon") .. "|r  |cff888888step " .. math.min(cur.step, total) .. "/" .. total .. "|r")
-  P.progress:SetMinMaxValues(0, math.max(total, 1))
-  P.progress:SetValue(cur.step - 1)
+  J.SetSubtitle("|cffffd100" .. (name or "Dungeon") .. "|r  |cff888888step " .. math.min(cur.step, total) .. "/" .. total .. "|r", "dungeon")
+  D.progress:SetMinMaxValues(0, math.max(total, 1))
+  D.progress:SetValue(cur.step - 1)
   local s = steps and steps[cur.step]
   if not s then
-    P.now:SetText("|cff40ff40Route finished|r")
-    P.hint:SetText("All bosses on the route defeated.")
-    P.nextLine:SetText("")
+    D.now:SetText("|cff40ff40Route finished|r")
+    D.hint:SetText("All bosses on the route defeated.")
+    D.nextLine:SetText("")
   else
-    P.now:SetText(s.boss and ("Boss: " .. s.boss) or (s.sub and ("Go to: " .. s.sub)) or "Next pulls")
+    D.now:SetText(s.boss and ("Boss: " .. s.boss) or (s.sub and ("Go to: " .. s.sub)) or "Next pulls")
     local note = db.notes[cur.id .. ":" .. (cur.wing or "") .. ":" .. cur.step]
-    P.hint:SetText((s.hint or "") .. (note and ("\n|cff66ccffNote: " .. note .. "|r") or ""))
+    D.hint:SetText((s.hint or "") .. (note and ("\n|cff66ccffNote: " .. note .. "|r") or ""))
     local n = steps[cur.step + 1]
-    P.nextLine:SetText(n and ("Then: " .. (n.boss or n.sub or "more pulls")) or "Then: end of route")
+    D.nextLine:SetText(n and ("Then: " .. (n.boss or n.sub or "more pulls")) or "Then: end of route")
   end
-  local h = 70 + (P.now:GetStringHeight() or 16) + (P.hint:GetStringHeight() or 30) + (P.nextLine:GetStringHeight() or 12)
-  P:SetHeight(math.max(140, h))
+  local h = 52 + (D.now:GetStringHeight() or 16) + (D.hint:GetStringHeight() or 30) + (D.nextLine:GetStringHeight() or 12)
+  return math.max(100, h)
+end
+if J then
+  J.AddTab("dungeon", "Dungeon", "dungeon")
+  J.Page("dungeon", BuildPage, Fill, "DuetDungeonPanel")
+end
+
+-- Inside a dungeon the Dungeon tab opens by itself (once per instance); leaving restores the remembered tab
+function Dg.Refresh()
+  if not J or not D then return end
+  if cur.id then
+    if autoFor ~= cur.id and ns.CDB().dungeonPanel ~= false then autoFor = cur.id J.AutoOpen("dungeon") end
+  elseif autoFor then
+    autoFor = nil
+    J.AutoClose()
+  end
+  J.RefreshPage("dungeon")
 end
 
 ---------------------------------------------------------------------------
@@ -371,7 +370,6 @@ end))
 
 table.insert(ns.onLoad, function()
   DungeonDB()
-  CreatePanel()
 end)
 
 ns.slash.dungeon = function(rest)
@@ -407,13 +405,20 @@ ns.slash.dungeon = function(rest)
     cur.recording = true cur.rec = { name = select(2, InstanceID()), steps = {} } cur.route = nil
     Print("Re-recording the route of this dungeon.") Dg.Refresh()
   else
-    cdb.dungeonPanel = cdb.dungeonPanel == false
-    Print("Dungeon panel: " .. (cdb.dungeonPanel ~= false and "on" or "off"))
+    if not J then Print("The journal window is not available.") return end
+    if J.IsShown() and J.current == "dungeon" then
+      J.Hide()
+      cdb.dungeonPanel = false
+    else
+      cdb.dungeonPanel = true
+      J.Open("dungeon")
+    end
+    Print("Dungeon tab: " .. (cdb.dungeonPanel ~= false and "shown (opens by itself inside dungeons)" or "closed (will not open by itself)"))
     Dg.Refresh()
   end
 end
 ns.slash.loch = ns.slash.dungeon
-table.insert(ns.help, "/duet dungeon [next/back/wing/note/record/list] - route through a dungeon (tank)")
+table.insert(ns.help, { cat = "dungeon", text = "/duet dungeon [next/back/wing/note/record/list] - route through a dungeon (tank)" })
 
 -- for tests
 Dg._cur = function() return cur end

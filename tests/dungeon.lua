@@ -53,4 +53,4 @@ Dg._enter()
 check(not Dg._cur().recording and txt(A, "Go to: Outer Bastion"), "second visit uses recorded route")
 if FAILED then os.exit(1) end
 ]]))
-setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Dungeon.lua" } }, { __index = _G })); chunk()
+setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Dungeon.lua" } }, { __index = _G })); chunk()
