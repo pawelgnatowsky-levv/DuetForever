@@ -296,11 +296,21 @@ local function SizeOf(e, f)
   return math.max(110, math.min(w, 300)), math.max(28, math.min(h, 160))
 end
 
+-- saved offsets are in the frame's own scale (Heal frames have /duet heal scale); overlays live in UIParent's
+local function FrameScale(f)
+  local s = f and f.GetScale and f:GetScale()
+  return (type(s) == "number" and s > 0) and s or 1
+end
+local function Scaled(pos, k)
+  if not pos or k == 1 then return pos end
+  return { pos[1], pos[2], (pos[3] or 0) * k, (pos[4] or 0) * k }
+end
+
 local function Commit(e, o)
-  local pos = CurrentPos(o)
+  local f = G[e.name]
+  local pos = Scaled(CurrentPos(o), 1 / FrameScale(f))
   if not pos then return end
   SetPos(e, pos)
-  local f = G[e.name]
   if f then
     if Locked(e) then L.pending[e.name] = pos else Apply(f, pos) end
   end
@@ -333,7 +343,7 @@ end
 
 local function PlaceOverlay(e, o)
   local f = G[e.name]
-  local pos = GetPos(e) or CurrentPos(f) or e.default
+  local pos = Scaled(GetPos(e) or CurrentPos(f) or e.default, FrameScale(f))
   o:SetSize(SizeOf(e, f))
   Apply(o, pos)
 end

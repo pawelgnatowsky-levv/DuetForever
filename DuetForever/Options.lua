@@ -133,7 +133,9 @@ local function BuildPanel()
   mv:SetScript("OnClick", ns.Safe(function()
     if ns.UI and ns.UI.IsLayout() then Run("lock") return end
     Run("unlock")
-    if ns.UI and ns.UI.IsLayout() and SettingsPanel and SettingsPanel.Hide then pcall(SettingsPanel.Hide, SettingsPanel) end
+    if ns.UI and ns.UI.IsLayout() and SettingsPanel and not InCombatLockdown() then
+      if HideUIPanel then pcall(HideUIPanel, SettingsPanel) elseif SettingsPanel.Hide then pcall(SettingsPanel.Hide, SettingsPanel) end
+    end
   end))
   O.moveBtn = mv
   panel:SetScript("OnShow", ns.Safe(O.Refresh))
