@@ -11,3 +11,4 @@ Loot.lua
 Field.lua
 Farm.lua
 Dungeon.lua
+Options.lua
