@@ -14,4 +14,5 @@ Dungeon.lua
 ProfCD.lua
 GamePing.lua
 Spec.lua
+Heal.lua
 Options.lua

@@ -38,6 +38,7 @@ local SPECS = {
   spec("Blessing button", "PALADIN", CDB, "blessBtn", true, "blessbtn", false),
   spec("Game ping buttons (no addon needed)", nil, DB, "gamePings", true, "gamepings", true),
   spec("Cat/bear form mana bar", "DRUID", CDB, "catMana", true, "catmana", true),
+  spec("Lock heal frames", "DRUID", DB, "healLock", false, "heal lock", true),
 }
 
 -- Set an option to the wanted value through the slash command (no-op when it already matches)
@@ -47,13 +48,15 @@ function O.Set(s, want)
   if s.onoff then Run(s.cmd .. (want and " on" or " off")) else Run(s.cmd) end
 end
 
-local modeBtns, arrowBtns = {}, {}
+local modeBtns, arrowBtns, healBtns = {}, {}, {}
 function O.Refresh()
   if not ns.DB() or not ns.CDB() then return end
   for _, s in ipairs(O.specs) do if s.cb then s.cb:SetChecked(s.get()) end end
   local mode, arrow = CDB().mode or "auto", CDB().arrow or "auto"
   for v, b in pairs(modeBtns) do if v == mode then b:Disable() else b:Enable() end end
   for v, b in pairs(arrowBtns) do if v == arrow then b:Disable() else b:Enable() end end
+  local heal = ns.Heal and ns.Heal.Mode() or "auto"
+  for v, b in pairs(healBtns) do if v == heal then b:Disable() else b:Enable() end end
 end
 
 local function Label(parent, text, template, x, y)
@@ -107,7 +110,20 @@ local function BuildPanel()
   local y = -64 - row * 28 - 12
   ChoiceRow(panel, y, "Window mode", { "auto", "solo", "duet" }, modeBtns, "mode")
   ChoiceRow(panel, y - 32, "Arrow to partner", { "auto", "on", "off" }, arrowBtns, "arrow")
-  Label(panel, "Minimap button: /duet minimap.   Commands: /duet help", "GameFontHighlightSmall", 16, y - 72)
+  local ly = y - 72
+  if myClass == "DRUID" then
+    ChoiceRow(panel, y - 64, "Heal frames", { "auto", "on", "off" }, healBtns, "heal")
+    Label(panel, "Heal frame size", "GameFontNormal", 16, y - 96)
+    for i, v in ipairs({ "down", "up" }) do
+      local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+      b:SetSize(70, 22)
+      b:SetPoint("TOPLEFT", panel, "TOPLEFT", 120 + (i - 1) * 76, y - 92)
+      b:SetText(v == "up" and "+" or "-")
+      b:SetScript("OnClick", ns.Safe(function() Run("heal scale " .. v) end))
+    end
+    ly = y - 128
+  end
+  Label(panel, "Minimap button: /duet minimap.   Commands: /duet help", "GameFontHighlightSmall", 16, ly)
   panel:SetScript("OnShow", ns.Safe(O.Refresh))
   panel.refresh = O.Refresh
   if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
