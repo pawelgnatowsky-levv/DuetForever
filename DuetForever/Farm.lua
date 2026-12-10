@@ -337,6 +337,7 @@ end
 -- Look: "Farm" panel (camps + profitability + route), same style as the Duet panel
 ---------------------------------------------------------------------------
 local GOLD = { 1, 0.82, 0.2 }
+local BAR = { 0.52, 0.36, 0.13 } -- bronze fill of the list bars (cream text stays readable on it)
 local panel -- content frame of the journal page "list" (tabs Camps / Farm / Route)
 local J = ns.UI and ns.UI.Journal
 local FARM_TABS = { camps = true, farm = true, route = true }
@@ -351,7 +352,7 @@ local function Row(parent, i)
   r.bar:SetMinMaxValues(0, 1)
   local bg = r.bar:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
-  bg:SetColorTexture(0, 0, 0, 0.5)
+  bg:SetColorTexture(0.04, 0.025, 0.015, 0.75)
   r.left = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   r.left:SetPoint("LEFT", 4, 0)
   r.right = r.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -378,7 +379,7 @@ local function SetRow(r, left, right, frac, cr, cg, cb)
   r.left:SetText(left)
   r.right:SetText(right or "")
   r.bar:SetValue(frac or 0)
-  r.bar:SetStatusBarColor(cr or GOLD[1], cg or GOLD[2], cb or GOLD[3], 0.55)
+  r.bar:SetStatusBarColor(cr or BAR[1], cg or BAR[2], cb or BAR[3], 0.9)
   r:Show()
 end
 
@@ -401,12 +402,12 @@ local function FillCamps()
     local resp = RespawnFor(e.c.npc)
     local name = (s and s.name) or ("#" .. e.c.npc)
     if e.left <= 0 then
-      SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd|r", e.d), "|cff40ff40ready|r", 1, 0.2, 0.9, 0.2)
+      SetRow(panel.rows[n], name .. string.format(" |cffc9b996%dyd|r", e.d), "|cff9dff8aready|r", 1, 0.25, 0.62, 0.22)
     else
       local frac = 1 - e.left / resp
-      local cr, cg, cb = GOLD[1], GOLD[2], GOLD[3]
-      if e.left < 30 then cr, cg, cb = 0.3, 1, 0.3 end
-      SetRow(panel.rows[n], name .. string.format(" |cff888888%dyd x%d|r", e.d, e.c.n), Clock(e.left), frac, cr, cg, cb)
+      local cr, cg, cb = BAR[1], BAR[2], BAR[3]
+      if e.left < 30 then cr, cg, cb = 0.25, 0.62, 0.22 end
+      SetRow(panel.rows[n], name .. string.format(" |cffc9b996%dyd x%d|r", e.d, e.c.n), Clock(e.left), frac, cr, cg, cb)
     end
   end
   panel.foot:SetText(n == 0 and "Kill something and its respawn countdown will show up here" or "Green = about to respawn. Timing is learned from your kills.")
@@ -425,7 +426,7 @@ local function FillFarm()
   for _, r in ipairs(list) do
     if n >= #panel.rows then break end
     n = n + 1
-    SetRow(panel.rows[n], (r.name or "?") .. string.format(" |cff888888x%d|r", r.kills),
+    SetRow(panel.rows[n], (r.name or "?") .. string.format(" |cffc9b996x%d|r", r.kills),
       string.format("%d XP/min  %s", r.xpMin, Money(r.goldMin)), r.xpMin / maxXP)
   end
   panel.foot:SetText(n == 0 and "Needs at least 3 kills of a mob" or "Bar = XP/min relative to the best. Gold from loot + prices.")
@@ -441,7 +442,7 @@ local function FillRoute()
     if n >= #panel.rows then break end
     n = n + 1
     local who = p.who == "both" and "|cff40ff40both|r" or (p.who == "partner" and ("|cffff7d0a" .. ns.PartnerName() .. "|r") or "you")
-    SetRow(panel.rows[n], n .. ". " .. QuestTitle(p.id), string.format("%dyd %s", p.dist or 0, who), n == 1 and 1 or 0, 0.3, 0.7, 1)
+    SetRow(panel.rows[n], n .. ". " .. QuestTitle(p.id), string.format("%dyd %s", p.dist or 0, who), n == 1 and 1 or 0, 0.20, 0.42, 0.60)
   end
   panel.foot:SetText(n == 0 and "No quest objectives on this map" or "Order: always the nearest next objective")
   return n

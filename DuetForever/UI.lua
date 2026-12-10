@@ -9,53 +9,69 @@ ns.UI = UI
 local Print = ns.Print
 local G = (type(getfenv) == "function" and getfenv(1)) or _G -- global table (frames are looked up by name)
 
-UI.GOLD = { 1, 0.82, 0.2 }
+local Theme = ns.Theme
+UI.Theme = Theme
+UI.GOLD = Theme.GOLD
 UI.FONT = { title = "GameFontNormal", body = "GameFontHighlight", small = "GameFontHighlightSmall",
             dim = "GameFontDisableSmall", big = "GameFontHighlightLarge" }
+-- text colours on leather: warm cream instead of plain white, soft brown instead of grey (inline colour codes still win)
+UI.TEXT_COLOR = { body = Theme.CREAM, small = Theme.CREAM, big = Theme.CREAM, dim = Theme.DIM }
 local GOLD, FONT = UI.GOLD, UI.FONT
-local BACKDROP = { bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                   tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } }
+local BACKDROP = Theme.BACKDROP
 
 local function DB() return ns.DB() end
 local function CDB() return ns.CDB() end
 
 ---------------------------------------------------------------------------
--- Building blocks
+-- Building blocks (all of them use ns.Theme, defined in DuetForever.lua)
 ---------------------------------------------------------------------------
-function UI.Skin(f, alpha, r, g, b)
-  f:SetBackdrop(BACKDROP)
-  f:SetBackdropColor(0.03, 0.03, 0.05, alpha or 0.88)
-  f:SetBackdropBorderColor(r or GOLD[1], g or GOLD[2], b or GOLD[3], 0.8)
-end
+function UI.Skin(f, alpha, r, g, b) Theme.Skin(f, alpha, r, g, b) end
 
 function UI.Text(parent, kind, justify)
-  local fs = parent:CreateFontString(nil, "OVERLAY", FONT[kind or "body"] or FONT.body)
+  kind = FONT[kind] and kind or "body"
+  local fs = parent:CreateFontString(nil, "OVERLAY", FONT[kind])
   fs:SetJustifyH(justify or "LEFT")
+  local c = UI.TEXT_COLOR[kind]
+  if c then fs:SetTextColor(c[1], c[2], c[3]) end
   return fs
 end
 
+-- storybook title face (Morpheus) for static English window titles; falls back to the normal title font
+function UI.TitleFont(fs, size)
+  local ok, res = pcall(fs.SetFont, fs, "Fonts\\MORPHEUS.TTF", size or 15, "")
+  if not ok or res == false then fs:SetFontObject(FONT.title) end
+  fs:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+end
+
 function UI.Button(parent, label, w, h, onClick)
-  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-  b:SetText(label)
-  b:GetFontString():SetFontObject(FONT.small)
-  b:SetSize(w or math.max(50, (b:GetFontString():GetStringWidth() or 40) + 16), h or 20)
+  local b = Theme.Button(parent, label, w, h)
   if onClick then b:SetScript("OnClick", ns.Safe(onClick)) end
   return b
+end
+
+function UI.Rule(parent, a) return Theme.Rule(parent, nil, nil, nil, a) end
+
+-- the selected tab is disabled (cannot be clicked again) and painted in the "selected" colour
+function UI.MarkTab(T, key)
+  for k, b in pairs(T.buttons) do
+    Theme.SetButtonKind(b, k == key and "selected" or nil)
+    if k == key then b:Disable() else b:Enable() end
+  end
 end
 
 -- defs = { { key=, label= }, ... }; the selected tab is disabled (looks pressed). opts = { x, y, width }
 function UI.Tabs(parent, defs, onSelect, opts)
   opts = opts or {}
   local T = { buttons = {}, defs = defs }
-  local n, gap = #defs, 2
+  local n, gap = #defs, 3
   local w = math.floor(((opts.width or 280) - gap * (n - 1)) / n)
   function T.Select(key, user)
     T.current = key
-    for k, b in pairs(T.buttons) do if k == key then b:Disable() else b:Enable() end end
+    UI.MarkTab(T, key)
     if onSelect then onSelect(key, user) end
   end
   for i, d in ipairs(defs) do
-    local b = UI.Button(parent, d.label, w, 18, function() T.Select(d.key, true) end)
+    local b = UI.Button(parent, d.label, w, 20, function() T.Select(d.key, true) end)
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", (opts.x or 8) + (i - 1) * (w + gap), opts.y or -28)
     T.buttons[d.key] = b
   end
@@ -113,16 +129,18 @@ function UI.Panel(name, title, opt)
   local f = CreateFrame("Frame", name, UIParent, "BackdropTemplate")
   f:SetSize(opt.w or 280, opt.h or 160)
   UI.Skin(f)
+  Theme.Header(f)
   f:SetMovable(true)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
   f.title = UI.Text(f, "title")
-  f.title:SetPoint("TOPLEFT", 10, -8)
+  f.title:SetPoint("TOPLEFT", 12, -8)
+  UI.TitleFont(f.title, 15)
   f.title:SetText(title or "")
   f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-  f.close:SetSize(22, 22)
-  f.close:SetPoint("TOPRIGHT", 1, 1)
+  f.close:SetSize(24, 24)
+  f.close:SetPoint("TOPRIGHT", 0, -3)
   f.close:SetScript("OnClick", ns.Safe(function() f:Hide() if opt.onClose then opt.onClose(f) end end))
   local e = { label = opt.label or title or name, store = "frames", key = name, default = opt.default or { "CENTER", "CENTER", 0, 0 },
               size = { opt.w or 280, opt.h or 160 } }
@@ -149,7 +167,7 @@ end
 ---------------------------------------------------------------------------
 local J = { tabs = {}, pages = {} }
 UI.Journal = J
-local TOP = 66 -- space above the tab content (title bar, tabs, subtitle)
+local TOP = 74 -- space above the tab content (title band, tabs, subtitle)
 local FARM_TABS = { camps = true, farm = true, route = true }
 
 -- modules call these at file load: tab definitions and a page (shared content frame) per group of tabs
@@ -171,7 +189,7 @@ function J.RefreshPage(page)
   local p = J.pages[page]
   if not p or not p.frame or not p.refresh then return end
   local h = p.refresh(J.current)
-  if h and J.ActivePage() == page then J.frame:SetHeight(TOP + h + 8) end
+  if h and J.ActivePage() == page then J.frame:SetHeight(TOP + h + 10) end
 end
 
 -- how: nil/"user" = remember the choice; "auto" = temporary (the dungeon tab inside an instance)
@@ -187,7 +205,7 @@ function J.Select(key, how)
   end
   for name, p in pairs(J.pages) do if p.frame then p.frame:SetShown(name == d.page) end end
   if J.tabBar then
-    for k, b in pairs(J.tabBar.buttons) do if k == key then b:Disable() else b:Enable() end end
+    UI.MarkTab(J.tabBar, key)
   end
   J.sub:SetText("")
   J.RefreshPage(d.page)
@@ -239,14 +257,14 @@ local function BuildJournal()
   })
   J.frame = f
   f.sub = UI.Text(f, "small")
-  f.sub:SetPoint("TOPLEFT", 12, -50)
+  f.sub:SetPoint("TOPLEFT", 12, -57)
   f.sub:SetPoint("RIGHT", -12, 0)
   J.sub = f.sub
-  J.tabBar = UI.Tabs(f, J.tabs, function(key, user) if user then J.Select(key) end end, { x = 8, y = -28, width = 284 })
+  J.tabBar = UI.Tabs(f, J.tabs, function(key, user) if user then J.Select(key) end end, { x = 10, y = -32, width = 280 })
   for _, p in pairs(J.pages) do
     p.frame = CreateFrame("Frame", p.global, f)
-    p.frame:SetPoint("TOPLEFT", 8, -TOP)
-    p.frame:SetPoint("BOTTOMRIGHT", -8, 8)
+    p.frame:SetPoint("TOPLEFT", 10, -TOP)
+    p.frame:SetPoint("BOTTOMRIGHT", -10, 10)
     p.frame:Hide()
     p.build(p.frame)
   end

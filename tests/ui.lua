@@ -188,9 +188,35 @@ check(chat(A, "No help category") and chat(A, "Partner|r - "), "unknown category
 clear(A)
 A.slash("whatisthis")
 check(chat(A, "Farm & Route|r - "), "unknown command shows the overview")
+
+-- theme (0.6.0): one look for every frame
+local Th = A.ns.Theme
+check(Th ~= nil and UI.Theme == Th and UI.GOLD == Th.GOLD, "ns.Theme exists and UI.lua builds on it")
+local tb = UI.Button(A.env.UIParent, "Test", 60, 20)
+check(rawget(tb, "duetFill") ~= nil and rawget(tb, "duetEdge") ~= nil and rawget(tb, "duetText") ~= nil, "UI.Button is a themed button (no Blizzard template)")
+J.Open("farm")
+check(rawget(J.tabBar.buttons.farm, "duetKind") == "selected" and rawget(J.tabBar.buttons.camps, "duetKind") == nil, "the open journal tab is painted as selected")
+J.Hide()
+check(rawget(jf, "headerBand") ~= nil and rawget(jf, "headerRule") ~= nil, "panels have the title band")
+check(rawget(A.env.DuetForeverFrame, "headerBand") ~= nil, "partner panel has the same title band")
+-- texture paths: backslashes must be doubled in Lua strings (a single one silently breaks the path)
+do
+  local bad = {}
+  for _, file in ipairs(FILES) do
+    local n = 0
+    for line in io.lines(file) do
+      n = n + 1
+      local code = line:gsub("\\\\", "")
+      if code:find("Interface\\%a") or code:find("Fonts\\%a") then bad[#bad + 1] = file .. ":" .. n end
+    end
+  end
+  check(#bad == 0, "no texture or font path with a single backslash " .. table.concat(bad, " "))
+end
 if FAILED then os.exit(1) end
 ]]))
 local function pre(env, mk, c)
   if c.name == "Legacy" then env.DuetForeverCharDB = { farmPos = { "TOPLEFT", "BOTTOMLEFT", 10, 20 }, farmShown = true, farmTab = "route" } end
 end
-setfenv(chunk, setmetatable({ PRE = pre, SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Dungeon.lua", DIR .. "/GamePing.lua", DIR .. "/Spec.lua", DIR .. "/Heal.lua" } }, { __index = _G })); chunk()
+local FILES = {}
+for _, n in ipairs({ "DuetForever", "UI", "Loot", "Field", "Farm", "Dungeon", "ProfCD", "Book", "Explore", "Legacy", "GamePing", "Spec", "Heal", "Options" }) do FILES[#FILES + 1] = DIR .. "/" .. n .. ".lua" end
+setfenv(chunk, setmetatable({ FILES = FILES, PRE = pre, SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/UI.lua", DIR .. "/Loot.lua", DIR .. "/Field.lua", DIR .. "/Farm.lua", DIR .. "/Dungeon.lua", DIR .. "/GamePing.lua", DIR .. "/Spec.lua", DIR .. "/Heal.lua" } }, { __index = _G })); chunk()

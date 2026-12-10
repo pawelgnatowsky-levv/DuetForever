@@ -324,22 +324,23 @@ local function BuildUI()
   f:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "DuetLegacyPanel") end
   f.total = UI.Text(f, "body")
-  f.total:SetPoint("TOPLEFT", 12, -30)
+  f.total:SetPoint("TOPLEFT", 14, -35)
   f.hide = UI.Button(f, "Hide done", 80, 20, function()
     local c = ns.CDB()
     if not c then return end
     c.legacyHideDone = not c.legacyHideDone
     L.Refresh()
   end)
-  f.hide:SetPoint("TOPRIGHT", -30, -28)
+  f.hide:SetPoint("TOPRIGHT", -32, -32)
   f.scroll = CreateFrame("ScrollFrame", "DuetLegacyScroll", f, "UIPanelScrollFrameTemplate")
-  f.scroll:SetPoint("TOPLEFT", 10, -54)
-  f.scroll:SetPoint("BOTTOMRIGHT", -30, 34)
+  f.scroll:SetPoint("TOPLEFT", 12, -60)
+  f.scroll:SetPoint("BOTTOMRIGHT", -32, 32)
   f.content = CreateFrame("Frame", nil, f.scroll)
   f.content:SetSize(500, 1400)
   f.scroll:SetScrollChild(f.content)
   f.note = UI.Text(f, "small")
-  f.note:SetPoint("BOTTOMLEFT", 12, 10)
+  f.note:SetPoint("BOTTOMLEFT", 14, 11)
+  f.note:SetTextColor(UI.Theme.DIM[1], UI.Theme.DIM[2], UI.Theme.DIM[3])
   f.note:SetWidth(530)
   f.note:SetText("Source: community guides (Dec 2026); press Y in game for the official tree.")
   L.pool = { rows = {}, heads = {} }
@@ -366,7 +367,7 @@ local function Row(i)
   r.hint = UI.Text(r, "small")
   r.hint:SetPoint("TOPLEFT", 46, -20)
   r.hint:SetWidth(440)
-  r.hint:SetTextColor(0.65, 0.65, 0.7)
+  r.hint:SetTextColor(UI.Theme.DIM[1], UI.Theme.DIM[2], UI.Theme.DIM[3])
   r.cb:SetScript("OnClick", ns.Safe(function(self) L.SetManual(r.key, self:GetChecked()) end))
   p[i] = r
   return r
@@ -376,6 +377,9 @@ local function Head(i)
   local p = L.pool.heads
   if p[i] then return p[i] end
   local h = UI.Text(L.frame.content, "title")
+  h.rule = UI.Rule(L.frame.content)
+  h.rule:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -3)
+  h.rule:SetWidth(490)
   p[i] = h
   return h
 end
@@ -404,7 +408,8 @@ function L.Refresh()
       h:SetPoint("TOPLEFT", L.frame.content, "TOPLEFT", 4, -y)
       h:SetText(string.format("%s  %d / %d", g, grp.done, #grp.list))
       h:Show()
-      y = y + 20
+      h.rule:Show()
+      y = y + 22
       for _, r in ipairs(grp.list) do
         if not (hideDone and r.done) then
           ri = ri + 1
@@ -415,7 +420,7 @@ function L.Refresh()
           row.cb:SetChecked(r.manual)
           row.tick:SetShown(r.done)
           row.label:SetText(r.label)
-          if r.done then row.label:SetTextColor(0.5, 0.9, 0.5) else row.label:SetTextColor(1, 1, 1) end
+          if r.done then row.label:SetTextColor(0.55, 0.85, 0.45) else row.label:SetTextColor(UI.Theme.CREAM[1], UI.Theme.CREAM[2], UI.Theme.CREAM[3]) end
           row.detail:SetText(r.detail or "")
           local showHint = not r.done and r.how
           if showHint then row.hint:SetText(r.how) row.hint:Show() else row.hint:Hide() end
@@ -428,7 +433,7 @@ function L.Refresh()
       y = y + 6
     end
   end
-  for i = hi + 1, #L.pool.heads do L.pool.heads[i]:Hide() end
+  for i = hi + 1, #L.pool.heads do L.pool.heads[i]:Hide() L.pool.heads[i].rule:Hide() end
   for i = ri + 1, #L.pool.rows do L.pool.rows[i]:Hide() end
   L.frame.content:SetHeight(math.max(y, 10))
   L.shownRows = ri

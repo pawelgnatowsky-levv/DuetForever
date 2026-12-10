@@ -62,13 +62,10 @@ local function Create()
   end
   local prev, rowWidth = nil, 14
   for _, b in ipairs(BTNS) do
-    local btn = CreateFrame("Button", "DuetGamePing" .. b[2], bar, "UIPanelButtonTemplate,SecureActionButtonTemplate")
-    btn:SetText(b[1])
-    local fs = btn:GetFontString()
-    if fs and fs.SetFontObject then fs:SetFontObject("GameFontHighlightSmall") end
-    local w = math.max(38, math.ceil(((fs and fs:GetStringWidth()) or 30) + 14))
-    btn:SetSize(w, 18)
-    if prev then btn:SetPoint("LEFT", prev, "RIGHT", 2, 0) else btn:SetPoint("LEFT", bar, "LEFT", 12, 0) end
+    local btn = ns.Theme.Button(bar, b[1], nil, 18, "SecureActionButtonTemplate", "DuetGamePing" .. b[2])
+    local w = btn:GetWidth()
+    if type(w) ~= "number" or w < 38 then w = 38 end
+    if prev then btn:SetPoint("LEFT", prev, "RIGHT", 3, 0) else btn:SetPoint("LEFT", bar, "LEFT", 12, 0) end
     btn:RegisterForClicks("AnyUp", "AnyDown")
     btn:SetAttribute("useOnKeyDown", false)
     btn:SetAttribute("type", "macro")
@@ -81,7 +78,7 @@ local function Create()
     end)
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     buttons[#buttons + 1] = btn
-    prev, rowWidth = btn, rowWidth + w + 2
+    prev, rowWidth = btn, rowWidth + w + 3
   end
   bar:SetWidth(rowWidth + 4)
   G.Apply()

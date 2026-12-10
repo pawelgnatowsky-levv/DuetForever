@@ -767,14 +767,147 @@ local function Reminders(withPartner)
 end
 
 ---------------------------------------------------------------------------
+-- Theme: one look for every Duet frame (dark leather, bronze edge, gold titles, cream text, parchment pages).
+-- Defined here because the partner panel below is built before UI.lua loads; UI.lua and the modules use ns.Theme.
+---------------------------------------------------------------------------
+local Theme = {}
+ns.Theme = Theme
+Theme.GOLD = { 1, 0.82, 0.2 }
+Theme.BRONZE = { 0.64, 0.47, 0.23 }
+Theme.BRONZE_DARK = { 0.36, 0.25, 0.12 }
+Theme.LEATHER = { 0.10, 0.065, 0.04 }
+Theme.LEATHER_LIGHT = { 0.21, 0.13, 0.07 }
+Theme.CREAM = { 0.96, 0.90, 0.76 }
+Theme.DIM = { 0.68, 0.60, 0.48 }
+Theme.INK = { 0.23, 0.14, 0.06 }
+Theme.PAPER = { 0.87, 0.76, 0.56 }
+Theme.BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                   tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } }
+Theme.HEADER_H = 22
+
+-- leather backdrop with a bronze edge
+function Theme.Skin(f, alpha, r, g, b)
+  if not f.SetBackdrop then return end
+  local L, B = Theme.LEATHER, Theme.BRONZE
+  f:SetBackdrop(Theme.BACKDROP)
+  f:SetBackdropColor(L[1], L[2], L[3], alpha or 0.92)
+  f:SetBackdropBorderColor(r or B[1], g or B[2], b or B[3], 1)
+end
+
+-- title band along the top edge (inside the border) with a thin gold rule under it
+function Theme.Header(f, h)
+  h = h or Theme.HEADER_H
+  local L, G = Theme.LEATHER_LIGHT, Theme.GOLD
+  local band = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+  band:SetColorTexture(L[1], L[2], L[3], 0.95)
+  band:SetPoint("TOPLEFT", 4, -4)
+  band:SetPoint("TOPRIGHT", -4, -4)
+  band:SetHeight(h)
+  local rule = f:CreateTexture(nil, "BORDER")
+  rule:SetColorTexture(G[1], G[2], G[3], 0.45)
+  rule:SetPoint("TOPLEFT", band, "BOTTOMLEFT", 0, 0)
+  rule:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT", 0, 0)
+  rule:SetHeight(1)
+  f.headerBand, f.headerRule = band, rule
+  return band
+end
+
+-- thin rule (section divider); colour defaults to faint gold
+function Theme.Rule(parent, r, g, b, a)
+  local G = Theme.GOLD
+  local t = parent:CreateTexture(nil, "ARTWORK")
+  t:SetColorTexture(r or G[1], g or G[2], b or G[3], a or 0.25)
+  t:SetHeight(1)
+  return t
+end
+
+-- Buttons: flat leather with a bronze edge. kind: nil (normal), "selected" (active tab), "danger" (SOS).
+local BUTTON_FILL = {
+  normal = { 0.22, 0.135, 0.07 }, selected = { 0.50, 0.36, 0.14 }, danger = { 0.42, 0.07, 0.05 }, disabled = { 0.14, 0.095, 0.06 },
+}
+local BUTTON_TEXT = {
+  normal = { 0.98, 0.88, 0.60 }, selected = { 1, 0.96, 0.78 }, danger = { 1, 0.82, 0.74 }, disabled = { 0.52, 0.46, 0.38 },
+}
+local function PaintButton(b)
+  local kind = BUTTON_FILL[b.duetKind] and b.duetKind or "normal"
+  if b.duetOff == true and kind == "normal" then kind = "disabled" end
+  local c, t = BUTTON_FILL[kind], BUTTON_TEXT[kind]
+  if b.duetFill then b.duetFill:SetColorTexture(c[1], c[2], c[3], 1) end
+  local fs = b.duetText
+  if fs and fs.SetTextColor then fs:SetTextColor(t[1], t[2], t[3]) end
+end
+function Theme.SetButtonKind(b, kind)
+  b.duetKind = kind
+  PaintButton(b)
+end
+-- gives an existing (template-less) button the Duet look; safe on secure buttons (only adds textures and a font string)
+function Theme.StyleButton(b, label)
+  local E = Theme.BRONZE_DARK
+  b.duetEdge = b:CreateTexture(nil, "BACKGROUND")
+  b.duetEdge:SetColorTexture(E[1], E[2], E[3], 1)
+  b.duetEdge:SetAllPoints(b)
+  b.duetFill = b:CreateTexture(nil, "BORDER")
+  b.duetFill:SetPoint("TOPLEFT", 1, -1)
+  b.duetFill:SetPoint("BOTTOMRIGHT", -1, 1)
+  b.duetGloss = b:CreateTexture(nil, "ARTWORK")
+  b.duetGloss:SetColorTexture(1, 0.9, 0.7, 0.07)
+  b.duetGloss:SetPoint("TOPLEFT", 1, -1)
+  b.duetGloss:SetPoint("RIGHT", -1, 0)
+  b.duetGloss:SetPoint("BOTTOM", b, "CENTER", 0, 0)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetColorTexture(1, 0.85, 0.45, 0.16)
+  hl:SetPoint("TOPLEFT", 1, -1)
+  hl:SetPoint("BOTTOMRIGHT", -1, 1)
+  b.duetHighlight = hl
+  local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  fs:SetPoint("CENTER", 0, 0)
+  if b.SetFontString then b:SetFontString(fs) end
+  b.duetText = fs
+  if b.SetPushedTextOffset then b:SetPushedTextOffset(1, -1) end
+  if label then b:SetText(label) end
+  if b.HookScript then
+    pcall(b.HookScript, b, "OnDisable", function(self) self.duetOff = true PaintButton(self) end)
+    pcall(b.HookScript, b, "OnEnable", function(self) self.duetOff = false PaintButton(self) end)
+  end
+  PaintButton(b)
+  return b
+end
+-- template: optional (e.g. "SecureActionButtonTemplate"); w nil = fitted to the label
+function Theme.Button(parent, label, w, h, template, name)
+  local b = CreateFrame("Button", name, parent, template)
+  Theme.StyleButton(b, label or "")
+  local tw = b.duetText.GetStringWidth and b.duetText:GetStringWidth()
+  if type(tw) ~= "number" then tw = 30 end
+  b:SetSize(w or math.max(38, math.ceil(tw + 16)), h or 20)
+  return b
+end
+
+-- Status bar on a dark inset with a thin bronze edge
+function Theme.Bar(parent, r, g, b)
+  local E = Theme.BRONZE_DARK
+  local s = CreateFrame("StatusBar", nil, parent)
+  s:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  if r then s:SetStatusBarColor(r, g, b) end
+  s:SetMinMaxValues(0, 1)
+  s:SetValue(0)
+  s.edge = s:CreateTexture(nil, "BACKGROUND")
+  s.edge:SetColorTexture(E[1], E[2], E[3], 0.9)
+  s.edge:SetPoint("TOPLEFT", -1, 1)
+  s.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+  s.bg = s:CreateTexture(nil, "BORDER")
+  s.bg:SetColorTexture(0.04, 0.025, 0.015, 0.9)
+  s.bg:SetAllPoints(s)
+  return s
+end
+
+---------------------------------------------------------------------------
 -- Window
 ---------------------------------------------------------------------------
 local F = CreateFrame("Frame", "DuetForeverFrame", UIParent, "BackdropTemplate")
 F:SetSize(230, 200)
 F:SetPoint("LEFT", UIParent, "LEFT", 30, 80)
-F:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                tile = true, tileSize = 16, edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-F:SetBackdropColor(0, 0, 0, 0.75)
+Theme.Skin(F, 0.88)
+Theme.Header(F)
 F:SetMovable(true)
 F:SetClampedToScreen(true)
 F:EnableMouse(true)
@@ -798,35 +931,29 @@ local function Text(parent, size, y)
   return fs
 end
 local function Bar(y, r, g, b)
-  local s = CreateFrame("StatusBar", nil, F)
+  local s = Theme.Bar(F, r, g, b)
   s:SetPoint("TOPLEFT", 10, y)
   s:SetPoint("RIGHT", -10, 0)
   s:SetHeight(12)
-  s:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-  s:SetStatusBarColor(r, g, b)
-  s:SetMinMaxValues(0, 1)
-  s:SetValue(0)
-  local bg = s:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0.15, 0.15, 0.15, 0.8)
   s.text = s:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   s.text:SetPoint("CENTER")
   return s
 end
 
-F.title  = Text(F, "GameFontNormal", -8)
-F.hp     = Bar(-26, 0.1, 0.8, 0.1)
-F.power  = Bar(-40, 0.2, 0.4, 1)
-F.extra  = Text(F, nil, -56)
-F.xp     = Text(F, nil, -56)
-F.alerts = Text(F, nil, -56)
-F.goals  = Text(F, nil, -56)
+F.title  = Text(F, "GameFontNormal", -9)
+F.hp     = Bar(-32, 0.25, 0.72, 0.22)
+F.power  = Bar(-48, 0.25, 0.45, 0.95)
+F.extra  = Text(F, nil, -66)
+F.xp     = Text(F, nil, -66)
+F.alerts = Text(F, nil, -66)
+F.goals  = Text(F, nil, -66)
+for _, fs in ipairs({ F.extra, F.xp, F.alerts, F.goals }) do fs:SetTextColor(Theme.CREAM[1], Theme.CREAM[2], Theme.CREAM[3]) end
 -- each line below the previous one, window height computed in RefreshUI
 F.xp:SetPoint("TOPLEFT", F.extra, "BOTTOMLEFT", 0, -3)
 F.alerts:SetPoint("TOPLEFT", F.xp, "BOTTOMLEFT", 0, -5)
 F.goals:SetPoint("TOPLEFT", F.alerts, "BOTTOMLEFT", 0, -5)
 local function Layout()
-  local h = F.topOffset or 56
+  local h = F.topOffset or 66
   for _, fs in ipairs({ F.extra, F.xp, F.alerts, F.goals }) do
     local t = fs:GetText()
     h = h + ((t and t ~= "") and fs:GetStringHeight() or 0) + 5
@@ -838,15 +965,12 @@ end
 local pingButtons = {}
 local buttons = { { "Wait", "wait" }, { "Ready", "ready" }, { "Mana", "mana" }, { "Come", "come" }, { "Pull", "pull" } }
 -- button width is computed from its label so nothing sticks out of the frame
-local prevBtn, rowWidth = nil, 8
+local prevBtn, rowWidth = nil, 10
 for i, b in ipairs(buttons) do
-  local btn = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
-  btn:SetText(b[1])
-  local fs = btn:GetFontString()
-  fs:SetFontObject("GameFontHighlightSmall")
-  local w = math.max(38, math.ceil((fs:GetStringWidth() or 30) + 14))
-  btn:SetSize(w, 20)
-  if prevBtn then btn:SetPoint("LEFT", prevBtn, "RIGHT", 2, 0) else btn:SetPoint("BOTTOMLEFT", 8, 7) end
+  local btn = Theme.Button(F, b[1], nil, 20)
+  local w = btn:GetWidth()
+  if type(w) ~= "number" or w < 38 then w = 38 end
+  if prevBtn then btn:SetPoint("LEFT", prevBtn, "RIGHT", 3, 0) else btn:SetPoint("BOTTOMLEFT", 10, 9) end
   btn:SetScript("OnClick", function() Ping(b[2]) end)
   btn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -856,16 +980,14 @@ for i, b in ipairs(buttons) do
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   pingButtons[#pingButtons + 1] = btn
-  prevBtn, rowWidth = btn, rowWidth + w + 2
+  prevBtn, rowWidth = btn, rowWidth + w + 3
 end
-F:SetWidth(math.max(230, rowWidth + 6))
+F:SetWidth(math.max(230, rowWidth + 9))
 -- SOS: red button in the corner of the panel
 do
-  local sos = CreateFrame("Button", nil, F, "UIPanelButtonTemplate")
-  sos:SetSize(36, 18)
-  sos:SetPoint("TOPRIGHT", -6, -5)
-  sos:SetText("|cffff3030SOS|r")
-  sos:GetFontString():SetFontObject("GameFontNormalSmall")
+  local sos = Theme.Button(F, "SOS", 36, 16)
+  Theme.SetButtonKind(sos, "danger")
+  sos:SetPoint("TOPRIGHT", -8, -7)
   sos:SetScript("OnClick", function() Ping("sos") end)
   sos:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -932,11 +1054,11 @@ function RefreshUI()
   F.hp:SetShown(duet)
   F.power:SetShown(duet)
   for _, b in ipairs(pingButtons) do b:SetShown(duet) end
-  F.topOffset = duet and 56 or 26
+  F.topOffset = duet and 66 or 32
   F.extra:ClearAllPoints()
   F.extra:SetPoint("TOPLEFT", 10, -F.topOffset)
   F.extra:SetPoint("RIGHT", -10, 0)
-  F.bottomPad = duet and 34 or 10
+  F.bottomPad = duet and 38 or 10
   if ns.GamePings then
     ns.GamePings.Update(duet)
   end
@@ -1375,7 +1497,7 @@ local function CreateSealTimer()
   iconBorder:SetPoint("TOPLEFT", SL.icon, -2, 2)
   iconBorder:SetPoint("BOTTOMRIGHT", SL.icon, 2, -2)
   iconBorder:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10 })
-  iconBorder:SetBackdropBorderColor(1, 0.82, 0.2, 0.9)
+  iconBorder:SetBackdropBorderColor(Theme.BRONZE[1], Theme.BRONZE[2], Theme.BRONZE[3], 1)
   -- glow near the end
   SL.glow = SL:CreateTexture(nil, "OVERLAY")
   SL.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
@@ -1398,7 +1520,7 @@ local function CreateSealTimer()
   barBorder:SetPoint("TOPLEFT", -2, 2)
   barBorder:SetPoint("BOTTOMRIGHT", 2, -2)
   barBorder:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8 })
-  barBorder:SetBackdropBorderColor(0.6, 0.6, 0.6, 0.9)
+  barBorder:SetBackdropBorderColor(Theme.BRONZE[1], Theme.BRONZE[2], Theme.BRONZE[3], 1)
   SL.name = SL:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   SL.name:SetPoint("BOTTOMLEFT", SL.bar, "TOPLEFT", 1, 3)
   SL.time = SL:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -1480,7 +1602,7 @@ local function CreateCatManaBar()
   border:SetPoint("TOPLEFT", -2, 2)
   border:SetPoint("BOTTOMRIGHT", 2, -2)
   border:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8 })
-  border:SetBackdropBorderColor(0.6, 0.6, 0.6, 0.9)
+  border:SetBackdropBorderColor(Theme.BRONZE[1], Theme.BRONZE[2], Theme.BRONZE[3], 1)
   CM.text = CM:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   CM.text:SetPoint("CENTER")
   CM:SetMovable(true)

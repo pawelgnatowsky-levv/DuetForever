@@ -769,7 +769,7 @@ local function SourceOptions()
   return o
 end
 
--- the plain-language line at the top of the right page
+-- the full plain-language description of the current view (tooltip of the count line)
 function M.SummaryText()
   local subject = S.prof > 0 and (M.PROFS[S.prof].key .. " recipes") or (S.showAll and "recipes of all professions" or "recipes of your professions")
   local mode = ({ missing = " you do not know yet", mine = " you already know", partner = " that " .. PartnerLabel() .. " knows",
@@ -778,6 +778,15 @@ function M.SummaryText()
   local t = "Showing: " .. subject .. mode .. ", " .. src
   if S.search ~= "" then t = t .. ", matching \"" .. S.search .. "\"" end
   return t .. " (" .. #S.list .. ")"
+end
+
+-- the short line shown on the right page: how many recipes the current view lists
+function M.CountText()
+  local n = #S.list
+  local noun = n == 1 and " recipe" or " recipes"
+  local tail = ({ missing = " still to learn", mine = " you know", partner = " " .. PartnerLabel() .. " knows", alts = " your alts know" })[S.mode] or ""
+  if S.mode == "partner" and PartnerLabel() == "Your partner" then tail = " your partner knows" end
+  return n .. noun .. tail
 end
 
 -- location text without the repeated type name ("Trainer: X" -> "X")
@@ -1194,6 +1203,16 @@ function M.SortList(list, mode)
   return list
 end
 
+-- text on parchment: dark ink and no drop shadow (the shadow of the game fonts smears dark letters on a light page)
+local INK = { 0.23, 0.14, 0.06 }
+local function Ink(fs, r, g, b)
+  fs:SetTextColor(r or INK[1], g or INK[2], b or INK[3])
+  if fs.SetShadowOffset then fs:SetShadowOffset(0, 0) end
+  if fs.SetShadowColor then fs:SetShadowColor(0, 0, 0, 0) end
+  return fs
+end
+M.Ink = Ink
+
 local function TurnSound()
   if PlaySound and SOUNDKIT and SOUNDKIT.IG_ABILITY_PAGE_TURN then pcall(PlaySound, SOUNDKIT.IG_ABILITY_PAGE_TURN) end
 end
@@ -1223,6 +1242,7 @@ function M.Refresh()
       row.name:SetText(M.PageName(rec))
       -- long names: smaller font, wrapped to two lines (never cut with "...")
       row.name:SetFontObject(#plain > 30 and "GameFontNormalSmall" or "QuestFont")
+      Ink(row.name)
       row.skill:SetText(rec.skill > 0 and ("Skill " .. rec.skill) or "Skill ?")
       row.prof:SetText(S.prof == 0 and M.PROFS[rec.prof].abbr or "")
       row.srcIcon:SetTexture(t.icon)
@@ -1261,7 +1281,7 @@ function M.Refresh()
   else
     f.empty:SetText("")
   end
-  f.summary:SetText("|cff3b2a14" .. M.SummaryText() .. "|r")
+  f.summary:SetText(M.CountText())
   for _, dd in ipairs(M.dropdowns) do dd.Update() end
   if f.clearBtn then f.clearBtn:SetShown(S.search ~= "") end
   if f.allProfs then f.allProfs:SetChecked(S.showAll) end
@@ -1387,6 +1407,7 @@ function M.CloseDropdowns() for _, dd in ipairs(M.dropdowns) do dd.Close() end e
 
 function M.DropdownKind()
   if M.forceKind then return M.forceKind end
+  if not M.useGameMenus then return "popup" end -- our own list: same look on every client, matches the book
   if MenuUtil and MenuUtil.CreateRadioMenu then return "modern" end
   if UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton then return "classic" end
   return "popup"
@@ -1462,18 +1483,15 @@ local function MakeDropdown(f, def, x, y)
     kind = "popup"
     b = UI.Button(f, "", def.w, 22, function() if dd.popup and dd.popup:IsShown() then dd.Close() else dd.Open() end end)
     b.arrow = b:CreateTexture(nil, "OVERLAY")
-    b.arrow:SetTexture("Interface\Buttons\UI-ScrollBar-ScrollDownButton-Up")
-    b.arrow:SetSize(18, 18)
-    b.arrow:SetPoint("RIGHT", -2, -1)
+    b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    b.arrow:SetSize(12, 12)
+    b.arrow:SetPoint("RIGHT", -6, -2)
     local pop = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     pop:SetFrameStrata("FULLSCREEN_DIALOG")
     pop:SetFrameLevel(100)
     pop:SetClampedToScreen(true)
     pop:EnableMouse(true)
-    pop:SetBackdrop({ bgFile = "Interface\Buttons\WHITE8X8", edgeFile = "Interface\Tooltips\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 14,
-                      insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-    pop:SetBackdropColor(0.08, 0.05, 0.03, 0.97)
-    pop:SetBackdropBorderColor(0.7, 0.55, 0.25, 1)
+    UI.Skin(pop, 1)
     pop:Hide()
     local catcher = CreateFrame("Button", nil, UIParent)
     catcher:SetAllPoints(UIParent)
@@ -1485,19 +1503,23 @@ local function MakeDropdown(f, def, x, y)
     pop.items = {}
     dd.popup = pop
     local IH, PWD = 34, math.max(def.w, 250)
-    pop:SetSize(PWD, 8 + IH * #def.options())
+    pop:SetSize(PWD, 10 + IH * #def.options())
     for i = 1, #def.options() do
       local it = CreateFrame("Button", nil, pop)
-      it:SetSize(PWD - 8, IH - 2)
-      it:SetPoint("TOPLEFT", pop, "TOPLEFT", 4, -4 - (i - 1) * IH)
-      it.t1 = it:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      it:SetSize(PWD - 10, IH - 2)
+      it:SetPoint("TOPLEFT", pop, "TOPLEFT", 5, -5 - (i - 1) * IH)
+      it.mark = it:CreateTexture(nil, "BACKGROUND")
+      it.mark:SetColorTexture(1, 0.82, 0.2, 0.12)
+      it.mark:SetAllPoints(it)
+      it.mark:Hide()
+      it.t1 = UI.Text(it, "body")
       it.t1:SetPoint("TOPLEFT", 8, -3)
-      it.t1:SetJustifyH("LEFT")
-      it.t2 = it:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+      it.t2 = UI.Text(it, "dim")
       it.t2:SetPoint("TOPLEFT", 8, -17)
-      it.t2:SetWidth(PWD - 24)
-      it.t2:SetJustifyH("LEFT")
-      if it.SetHighlightTexture then it:SetHighlightTexture("Interface\QuestFrame\UI-QuestTitleHighlight") end
+      it.t2:SetWidth(PWD - 26)
+      it.hl = it:CreateTexture(nil, "HIGHLIGHT")
+      it.hl:SetColorTexture(1, 0.85, 0.45, 0.14)
+      it.hl:SetAllPoints(it)
       it:SetScript("OnClick", ns.Safe(function(self) dd.Close() if self.opt then Pick(self.opt) end end))
       pop.items[i] = it
     end
@@ -1513,8 +1535,9 @@ local function MakeDropdown(f, def, x, y)
       for i, o in ipairs(def.options()) do
         local it = pop.items[i]
         it.opt = o
-        it.t1:SetText((cur == o.value and "|cffffd100" or "|cffffffff") .. o.text .. "|r")
+        it.t1:SetText((cur == o.value and "|cffffd100" or "") .. o.text .. (cur == o.value and "|r" or ""))
         it.t2:SetText(o.desc)
+        it.mark:SetShown(cur == o.value)
       end
       pop:ClearAllPoints()
       pop:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2)
@@ -1528,7 +1551,7 @@ local function MakeDropdown(f, def, x, y)
   lbl:SetSize(100, 12)
   lbl:SetJustifyH("LEFT")
   lbl:SetText(def.label)
-  lbl:SetTextColor(0.25, 0.15, 0.06)
+  Ink(lbl)
   dd.labelFs = lbl
   local function OnEnter(self) ShowTip(self, def.label, def.tip) end
   if kind == "popup" then
@@ -1551,12 +1574,15 @@ local function BuildUI()
   -- dark leather cover
   f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
                   tile = true, tileSize = 16, edgeSize = 24, insets = { left = 6, right = 6, top = 6, bottom = 6 } })
-  f:SetBackdropColor(0.20, 0.11, 0.06, 1)
-  f:SetBackdropBorderColor(0.45, 0.30, 0.15, 1)
+  f:SetBackdropColor(0.17, 0.10, 0.055, 1)
+  f:SetBackdropBorderColor(0.64, 0.47, 0.23, 1)
+  if f.headerBand then f.headerBand:Hide() f.headerRule:Hide() end -- the book title sits on the leather cover
   f.title:ClearAllPoints()
   f.title:SetSize(480, 24)
   f.title:SetPoint("CENTER", f, "TOP", 0, -MARGIN / 2)
   f.title:SetJustifyH("CENTER")
+  f.close:ClearAllPoints()
+  f.close:SetPoint("TOPRIGHT", -8, -8)
   Serif(f.title, 20)
   f.title:SetTextColor(1, 0.82, 0.2)
   local db = DB()
@@ -1587,27 +1613,35 @@ local function BuildUI()
   for i = 1, #M.PROFS + 1 do
     local b = CreateFrame("Button", nil, f)
     b:SetSize(M.LAYOUT.TAB_W, M.LAYOUT.TAB_H)
-    b.bg = b:CreateTexture(nil, "BACKGROUND")
-    b.bg:SetAllPoints(b)
+    b.edge = b:CreateTexture(nil, "BACKGROUND")
+    b.edge:SetColorTexture(0.36, 0.25, 0.12, 1)
+    b.edge:SetAllPoints(b)
+    b.bg = b:CreateTexture(nil, "BORDER")
+    b.bg:SetPoint("TOPLEFT", 0, -1)
+    b.bg:SetPoint("BOTTOMRIGHT", -1, 1)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(26, 26)
-    b.icon:SetPoint("LEFT", 8, 0)
+    b.icon:SetSize(24, 24)
+    b.icon:SetPoint("LEFT", 10, 0)
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     b.label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    b.label:SetPoint("LEFT", 38, 0)
-    b.label:SetWidth(M.LAYOUT.TAB_W - 46)
+    b.label:SetPoint("LEFT", 40, 0)
+    b.label:SetWidth(M.LAYOUT.TAB_W - 58)
     b.label:SetJustifyH("LEFT")
+    if b.label.SetWordWrap then b.label:SetWordWrap(false) end
     b.star = b:CreateTexture(nil, "OVERLAY")
     b.star:SetTexture("Interface\\COMMON\\ReputationStar")
     b.star:SetTexCoord(0, 0.5, 0, 0.5)
     b.star:SetSize(12, 12)
-    b.star:SetPoint("TOPRIGHT", -3, -3)
+    b.star:SetPoint("RIGHT", -5, 0)
     b:SetScript("OnClick", ns.Safe(function(self)
       if not self.def then return end
       S.touched = true
       TurnSound()
       tabs.Select(self.def.key, true)
     end))
-    if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square") end
+    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hl:SetColorTexture(1, 0.85, 0.45, 0.14)
+    b.hl:SetAllPoints(b)
     tabs.buttons[i] = b
   end
   function tabs.Layout()
@@ -1621,12 +1655,21 @@ local function BuildUI()
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", f, "TOPRIGHT", M.LAYOUT.TAB_X, -PY - 2 - (i - 1) * M.LAYOUT.TAB_PITCH)
         b.icon:SetTexture(d.idx > 0 and M.ProfIcon(d.idx) or "Interface\\Icons\\INV_Misc_Book_09")
-        b.label:SetText((sel and "|cffffd100" or "|cffe8d8b0") .. d.label .. "|r")
-        if sel then b.bg:SetColorTexture(0.60, 0.45, 0.22, 1) else b.bg:SetColorTexture(0.30, 0.17, 0.09, 1) end
+        -- the open bookmark is a strip of the page itself (parchment, dark ink); the others are leather
+        b.label:SetText(d.label)
+        if sel then
+          b.bg:SetColorTexture(0.87, 0.76, 0.56, 1)
+          Ink(b.label)
+        elseif d.own then
+          b.bg:SetColorTexture(0.26, 0.155, 0.08, 1)
+          b.label:SetTextColor(0.96, 0.90, 0.76)
+        else
+          b.bg:SetColorTexture(0.20, 0.12, 0.065, 1)
+          b.label:SetTextColor(0.62, 0.54, 0.43)
+        end
         b.star:SetShown(d.star and true or false)
-        b.icon:SetAlpha(d.own and 1 or 0.4)
-        if not d.own and not sel then b.label:SetText("|cff8a8070" .. d.label .. "|r") end
-        b:SetAlpha(d.own and 1 or 0.7)
+        b.icon:SetAlpha((d.own or sel) and 1 or 0.45)
+        b:SetAlpha(1)
         b:Show()
       else
         b:Hide()
@@ -1641,7 +1684,7 @@ local function BuildUI()
   end
 
   -- left page header: search + filters
-  local ink = function(fs) fs:SetTextColor(0.25, 0.15, 0.06) end
+  local ink = Ink
   local lbl = f:CreateFontString(nil, "OVERLAY", "QuestFont")
   lbl:SetPoint("TOPLEFT", f, "TOPLEFT", LC, -ROW1)
   lbl:SetSize(50, 26)
@@ -1649,9 +1692,21 @@ local function BuildUI()
   lbl:SetJustifyH("LEFT")
   lbl:SetText("Search")
   ink(lbl)
-  f.search = CreateFrame("EditBox", "DuetRecipeBookSearch", f, "InputBoxTemplate")
+  f.search = CreateFrame("EditBox", "DuetRecipeBookSearch", f)
   f.search:SetSize(200, 18)
   f.search:SetPoint("TOPLEFT", f, "TOPLEFT", LC + 56, -ROW1 - 4)
+  f.search:SetFontObject("GameFontHighlight")
+  Ink(f.search)
+  if f.search.SetTextInsets then f.search:SetTextInsets(5, 5, 0, 0) end
+  -- a darker strip of the page with an ink line under it
+  f.search.bg = f.search:CreateTexture(nil, "BACKGROUND")
+  f.search.bg:SetColorTexture(0.30, 0.18, 0.07, 0.14)
+  f.search.bg:SetAllPoints(f.search)
+  f.search.line = f.search:CreateTexture(nil, "BORDER")
+  f.search.line:SetColorTexture(0.30, 0.18, 0.07, 0.75)
+  f.search.line:SetPoint("BOTTOMLEFT", 0, 0)
+  f.search.line:SetPoint("BOTTOMRIGHT", 0, 0)
+  f.search.line:SetHeight(1)
   f.search:SetAutoFocus(false)
   f.search:SetMaxLetters(40)
   f.search:SetScript("OnTextChanged", ns.Safe(function(self)
@@ -1667,7 +1722,7 @@ local function BuildUI()
   f.clearBtn.text = f.clearBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   f.clearBtn.text:SetPoint("CENTER", 0, 0)
   f.clearBtn.text:SetText("x")
-  f.clearBtn.text:SetTextColor(0.5, 0.1, 0.1)
+  Ink(f.clearBtn.text, 0.5, 0.1, 0.1)
   if f.clearBtn.SetHighlightTexture then f.clearBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight") end
   f.clearBtn:SetScript("OnClick", ns.Safe(function() f.search:ClearFocus() M.SetSearch("") end))
   f.clearBtn:SetScript("OnEnter", function(self) ShowTip(self, "Clear search") end)
@@ -1694,10 +1749,11 @@ local function BuildUI()
   f.allProfsLabel = al
 
   -- right page header: summary (same band as the search row), profession hint (same row as the checkbox)
-  f.summary = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.summary = f:CreateFontString(nil, "OVERLAY", "QuestFont")
   f.summary:SetPoint("TOPLEFT", f, "TOPLEFT", RC, -ROW1)
   f.summary:SetSize(CW, 26)
-  if f.summary.SetMaxLines then f.summary:SetMaxLines(2) end
+  Ink(f.summary)
+  if f.summary.SetMaxLines then f.summary:SetMaxLines(1) end
   if f.summary.SetJustifyV then f.summary:SetJustifyV("MIDDLE") end
   f.summary:SetJustifyH("LEFT")
   f.hint = f:CreateFontString(nil, "OVERLAY", "QuestFont")
@@ -1706,7 +1762,9 @@ local function BuildUI()
   if f.hint.SetMaxLines then f.hint:SetMaxLines(2) end
   if f.hint.SetJustifyV then f.hint:SetJustifyV("TOP") end
   f.hint:SetJustifyH("LEFT")
+  Ink(f.hint)
   f.empty = f:CreateFontString(nil, "OVERLAY", "QuestFont")
+  Ink(f.empty)
   f.empty:SetPoint("TOPLEFT", f, "TOPLEFT", LC, -LIST_TOP - 60)
   f.empty:SetSize(CW, 50)
   f.empty:SetJustifyH("CENTER")
@@ -1729,18 +1787,23 @@ local function BuildUI()
     row.name:SetPoint("TOPLEFT", 42, -2)
     row.name:SetSize(NAMEW, 26)
     row.name:SetJustifyH("LEFT")
+    Ink(row.name)
+    row.iconEdge = row:CreateTexture(nil, "BORDER")
+    row.iconEdge:SetColorTexture(0.20, 0.12, 0.05, 0.9)
+    row.iconEdge:SetPoint("TOPLEFT", row.icon, "TOPLEFT", -1, 1)
+    row.iconEdge:SetPoint("BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", 1, -1)
     if row.name.SetJustifyV then row.name:SetJustifyV("MIDDLE") end
     if row.name.SetMaxLines then row.name:SetMaxLines(2) end
     if row.name.SetWordWrap then row.name:SetWordWrap(true) end
     row.skill = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.skill:SetPoint("TOPRIGHT", 0, -4)
     row.skill:SetSize(SKILLW, 14)
-    row.skill:SetTextColor(0.35, 0.22, 0.08)
+    Ink(row.skill, 0.35, 0.22, 0.08)
     row.skill:SetJustifyH("RIGHT")
     row.prof = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     row.prof:SetPoint("TOPRIGHT", 0, -18)
     row.prof:SetSize(SKILLW, 10)
-    row.prof:SetTextColor(0.45, 0.33, 0.18)
+    Ink(row.prof, 0.45, 0.33, 0.18)
     row.prof:SetJustifyH("RIGHT")
     row.srcIcon = row:CreateTexture(nil, "ARTWORK")
     row.srcIcon:SetSize(12, 12)
@@ -1751,12 +1814,13 @@ local function BuildUI()
     if row.src.SetMaxLines then row.src:SetMaxLines(1) end
     if row.src.SetWordWrap then row.src:SetWordWrap(false) end
     row.src:SetJustifyH("LEFT")
-    row.src:SetTextColor(0.22, 0.14, 0.06)
+    Ink(row.src)
     row.who = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.who:SetPoint("TOPLEFT", 42, -41)
     row.who:SetSize(CW - 42, 12)
     if row.who.SetWordWrap then row.who:SetWordWrap(false) end
     row.who:SetJustifyH("LEFT")
+    Ink(row.who, 0.10, 0.42, 0.10)
     if row.SetHighlightTexture then row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") end
     row:SetScript("OnEnter", ns.Safe(function(self) Tooltip(self) end))
     row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1792,7 +1856,7 @@ local function BuildUI()
   for _, fs in ipairs({ f.pageL, f.pageR }) do
     fs:SetJustifyH("CENTER")
     if fs.SetJustifyV then fs:SetJustifyV("MIDDLE") end
-    fs:SetTextColor(0.25, 0.15, 0.06)
+    Ink(fs)
   end
   f.prev = UI.Button(f.pager, "< Prev page", 90, 20, function() M.TurnPage(-1) end)
   f.prev:SetPoint("TOPLEFT", f.pager, "TOPLEFT", IN_OUT, -PBY)
