@@ -1,5 +1,8 @@
 # Duet Forever – changelog
 
+## 0.7.1 (2026-12-19) – cleaner How Much We Made
+- The window is now a small table: Gold, Loot and Total columns for you and your partner, a Together row in gold, the run clock large at the top right, gold per hour and items looted under the table, the price source as a quiet footer. Amounts show gold and silver only.
+
 ## 0.7.0 (2026-12-19) – How Much We Made
 - New window "How Much We Made" (/duet made, also /duet earned): a run you start and stop. While it runs it counts gold gained and spent, looted items and their value, the time, and gold per hour for the two of you together.
 - Loot value: bind on pickup and quest items at the vendor price, everything else at the TradeSkillMaster market price (dbmarket) when TSM is installed, vendor price when TSM has no price or is missing. /duet made price <TSM price source> changes the source.

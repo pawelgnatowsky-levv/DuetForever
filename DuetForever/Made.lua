@@ -200,55 +200,113 @@ local function PerHour(total, secs)
   return total * 3600 / secs
 end
 
+-- short money for the table: "24g 33s" (no copper), coloured units
+local function Short(c)
+  c = math.floor(c or 0)
+  local neg = c < 0
+  if neg then c = -c end
+  local g, sv = math.floor(c / 10000), math.floor(c / 100) % 100
+  local G, SV = "|cffffd100g|r", "|cffc0c0c0s|r"
+  local t
+  if g > 0 then t = g .. G .. " " .. string.format("%02d", sv) .. SV else t = sv .. SV end
+  return (neg and "-" or "") .. t
+end
+M.Short = Short
+
+local FW, FH, PAD = 320, 232, 14
+local COLS = { { "Gold", 150 }, { "Loot", 226 }, { "Total", FW - PAD } } -- right edges
+
+local function Cells(y, kind)
+  local row = {}
+  row.name = UI.Text(W, kind or "small")
+  row.name:SetPoint("TOPLEFT", PAD, y)
+  for i, c in ipairs(COLS) do
+    local fs = UI.Text(W, kind or "small", "RIGHT")
+    fs:SetWidth(80)
+    fs:SetPoint("TOPRIGHT", W, "TOPLEFT", c[2], y)
+    row[i] = fs
+  end
+  return row
+end
+
+local function Rule(y)
+  local r = UI.Rule(W, 0.3)
+  r:SetPoint("TOPLEFT", PAD, y)
+  r:SetPoint("TOPRIGHT", -PAD, y)
+  return r
+end
+
 local function Build()
   if W or not UI or not UI.Panel then return W end
-  W = UI.Panel("DuetMadePanel", "How Much We Made", { w = 300, h = 200, default = { "CENTER", "CENTER", 260, 120 }, label = "How Much We Made" })
+  W = UI.Panel("DuetMadePanel", "How Much We Made", { w = FW, h = FH, default = { "CENTER", "CENTER", 260, 120 }, label = "How Much We Made" })
   W:Hide()
   if UISpecialFrames then table.insert(UISpecialFrames, "DuetMadePanel") end
+  local dim = UI.Theme and UI.Theme.DIM or { 0.7, 0.6, 0.5 }
+  local gold = UI.Theme and UI.Theme.GOLD or { 1, 0.82, 0.2 }
+  -- status left, clock right
   W.status = UI.Text(W, "body")
-  W.status:SetPoint("TOPLEFT", 14, -36)
-  W.me = UI.Text(W, "small")
-  W.me:SetPoint("TOPLEFT", 14, -60)
-  W.me:SetWidth(272)
-  W.mate = UI.Text(W, "small")
-  W.mate:SetPoint("TOPLEFT", 14, -94)
-  W.mate:SetWidth(272)
-  W.total = UI.Text(W, "body")
-  W.total:SetPoint("TOPLEFT", 14, -126)
-  W.total:SetWidth(272)
+  W.status:SetPoint("TOPLEFT", PAD, -38)
+  W.clock = UI.Text(W, "big", "RIGHT")
+  W.clock:SetPoint("TOPRIGHT", -PAD, -36)
+  Rule(-58)
+  -- table
+  W.head = Cells(-66)
+  W.head.name:SetText("")
+  for i, c in ipairs(COLS) do W.head[i]:SetText(c[1]) W.head[i]:SetTextColor(dim[1], dim[2], dim[3]) end
+  W.rowMe = Cells(-84)
+  W.rowMate = Cells(-102)
+  Rule(-122)
+  W.rowAll = Cells(-130, "body")
+  W.rowAll.name:SetTextColor(gold[1], gold[2], gold[3])
+  W.rowAll[3]:SetTextColor(gold[1], gold[2], gold[3])
+  W.hour = UI.Text(W, "small", "RIGHT")
+  W.hour:SetPoint("TOPRIGHT", -PAD, -150)
+  W.hour:SetTextColor(dim[1], dim[2], dim[3])
+  W.items = UI.Text(W, "small")
+  W.items:SetPoint("TOPLEFT", PAD, -150)
+  W.items:SetTextColor(dim[1], dim[2], dim[3])
+  -- footer
   W.src = UI.Text(W, "small")
-  W.src:SetPoint("BOTTOMLEFT", 14, 40)
-  W.src:SetWidth(272)
-  local d = UI.Theme and UI.Theme.DIM
-  if d then W.src:SetTextColor(d[1], d[2], d[3]) end
-  W.run = UI.Button(W, "Start", 90, 22, function() local st = S() if st and st.running then M.Stop() else M.Start() end end)
+  W.src:SetPoint("BOTTOMLEFT", PAD, 42)
+  W.src:SetWidth(FW - 2 * PAD)
+  W.src:SetTextColor(dim[1], dim[2], dim[3])
+  W.run = UI.Button(W, "Start", 100, 22, function() local st = S() if st and st.running then M.Stop() else M.Start() end end)
   W.run:SetPoint("BOTTOMLEFT", 12, 12)
-  W.reset = UI.Button(W, "Reset", 90, 22, function() M.Reset() end)
+  W.reset = UI.Button(W, "Reset", 100, 22, function() M.Reset() end)
   W.reset:SetPoint("BOTTOMRIGHT", -12, 12)
   return W
 end
 
-local function Line(label, net, loot)
-  return string.format("%s: gold %s, loot ~%s", label, Money(net), Money(loot))
-end
-
+-- numbers for the window (also used by tests): rows { name, gold, loot, total }
 function M.Lines()
   local st = S()
   if not st then return {} end
-  local out = {}
-  out.status = (st.running and "|cff40ff40Running|r " or "|cffaaaaaaStopped|r ") .. Clock(st.elapsed)
-  out.me = Line("You", Net(st), st.loot or 0) .. string.format(" (%d items)", st.items or 0)
-  local total = Total(st)
+  local out = { rows = {} }
+  out.status = st.running and "|cff40ff40Running|r" or "|cffaaaaaaStopped|r"
+  out.clock = Clock(st.elapsed)
+  out.rows[1] = { "You", Net(st), st.loot or 0, Total(st) }
+  local total, items = Total(st), st.items or 0
   if partner then
-    out.mate = Line(ns.PartnerName and ns.PartnerName() or "Partner", partner.net or 0, partner.loot or 0)
-    total = total + (partner.net or 0) + (partner.loot or 0)
-  else
-    out.mate = "Partner: no data yet (needs Duet Forever 0.7+)"
+    out.rows[2] = { ns.PartnerName and ns.PartnerName() or "Partner", partner.net or 0, partner.loot or 0, (partner.net or 0) + (partner.loot or 0) }
+    total = total + out.rows[2][4]
   end
+  out.all = { "Together", out.rows[1][2] + (out.rows[2] and out.rows[2][2] or 0), out.rows[1][3] + (out.rows[2] and out.rows[2][3] or 0), total }
   local ph = PerHour(total, st.elapsed)
-  out.total = "Together: " .. Money(total) .. (ph and ("  (" .. Money(ph) .. " / hour)") or "")
-  out.src = M.HasTSM() and ("BoP at vendor, the rest at TSM " .. M.Source()) or "Loot at vendor value (TSM not found)"
+  out.hour = ph and (Money(ph) .. " / hour") or ""
+  out.total = "Together: " .. Money(total) .. (ph and ("  (" .. out.hour .. ")") or "")
+  out.items = "You looted " .. items .. " items"
+  out.src = M.HasTSM() and ("Prices: BoP at vendor, the rest at TSM " .. M.Source()) or "Prices: vendor value (TSM not found)"
   return out
+end
+
+local function Fill(row, r, dimName)
+  if not r then
+    row.name:SetText(dimName or "")
+    for i = 1, 3 do row[i]:SetText("") end
+    return
+  end
+  row.name:SetText(r[1])
+  row[1]:SetText(Short(r[2])) row[2]:SetText(Short(r[3])) row[3]:SetText(Short(r[4]))
 end
 
 function M.Refresh()
@@ -256,9 +314,12 @@ function M.Refresh()
   local st = S()
   local l = M.Lines()
   W.status:SetText(l.status or "")
-  W.me:SetText(l.me or "")
-  W.mate:SetText(l.mate or "")
-  W.total:SetText(l.total or "")
+  W.clock:SetText(l.clock or "")
+  Fill(W.rowMe, l.rows and l.rows[1])
+  Fill(W.rowMate, l.rows and l.rows[2], "|cff8a7a60Partner: waiting for data|r")
+  Fill(W.rowAll, l.all)
+  W.hour:SetText(l.hour and l.hour ~= "" and (Short(PerHour(l.all[4], st.elapsed)) .. " / hour") or "")
+  W.items:SetText(l.items or "")
   W.src:SetText(l.src or "")
   if W.run.SetText then W.run:SetText(st and st.running and "Stop" or "Start") end
 end
