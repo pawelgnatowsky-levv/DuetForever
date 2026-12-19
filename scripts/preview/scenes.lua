@@ -183,6 +183,26 @@ try("legacy", function()
   J.env.DuetLegacyPanel:Hide()
 end)
 
+-- 4b. how much we made -----------------------------------------------------------------------------
+try("made", function()
+  for _, c in ipairs({ J, L }) do c.money = 1234567 c.env.GetMoney = function() return c.money end end
+  local function ev(c, e, ...) for _, fr in ipairs(c.frames) do if fr.events and fr.events.CHAT_MSG_LOOT and fr.scripts.OnEvent then fr.scripts.OnEvent(fr, e, ...) end end end
+  J.slash("made")
+  J.ns.Made.Start()
+  tick(1, { J, L })
+  local function earn(c, gained, spent, loot, items)
+    local st = c.ns.Made.State()
+    st.gained, st.spent, st.loot, st.items, st.elapsed = gained, spent, loot, items, 4350
+  end
+  earn(J, 284500, 41200, 512300, 37)
+  earn(L, 196300, 18800, 287600, 29)
+  tick(40, { J, L })
+  J.ns.Made.State().elapsed = 4350
+  J.ns.Made.Refresh()
+  write("made", WIDGETS.Dump(J.env.DuetMadePanel, { name = "made" }))
+  J.env.DuetMadePanel:Hide()
+end)
+
 -- 5. small HUD pieces ------------------------------------------------------------------------------
 local function hud(c, list, tag)
   for _, n in ipairs(list) do
