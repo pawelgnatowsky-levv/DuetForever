@@ -247,7 +247,7 @@ pumpFrame:SetScript("OnUpdate", function(self)
 end)
 
 -- messages that can be dropped on congestion (they will arrive with the next sync anyway)
-local DROPPABLE = { GS = true, GD = true, ST = true, PO = true }
+local DROPPABLE = { GS = true, GD = true, ST = true, PO = true, MM = true }
 -- msg must already be sanitized (fields via Clean, separator "^"); front = push to the head of the queue
 local function Enqueue(msg, front)
   if not IsInGroup() then return end
@@ -257,6 +257,7 @@ local function Enqueue(msg, front)
     if m == msg then return end                                 -- same message already waiting
     if kind == "ST" and m:match("^ST%^") then queue[i] = msg return end -- pending status: keep only the newest
     if kind == "PO" and m:match("^PO%^") then queue[i] = msg return end -- position: keep only the newest
+    if kind == "MM" and m:match("^MM%^") then queue[i] = msg return end -- earnings: keep only the newest
   end
   if #queue >= 80 then                                          -- safety valve: drop the oldest "droppable"
     for i, m in ipairs(queue) do

@@ -1,5 +1,11 @@
 # Duet Forever – changelog
 
+## 0.7.0 (2026-12-19) – How Much We Made
+- New window "How Much We Made" (/duet made, also /duet earned): a run you start and stop. While it runs it counts gold gained and spent, looted items and their value, the time, and gold per hour for the two of you together.
+- Loot value: bind on pickup and quest items at the vendor price, everything else at the TradeSkillMaster market price (dbmarket) when TSM is installed, vendor price when TSM has no price or is missing. /duet made price <TSM price source> changes the source.
+- Start, Stop and Reset are shared: pressing one in either window does the same for the partner; the partner's numbers show in the window (both need 0.7.0).
+- /duet made start|stop|reset also work as commands. The run survives /reload; the timer does not count while you are logged out.
+
 ## 0.6.1 (2026-12-19) – seal fixes, cooldown notice
 - Fixed: Judgement no longer ends the seal timer. In WoW Forever Judgement does not consume the seal (Blizzard paladin deep dive), so after Judgement the addon showed "NO SEAL" while the seal was still up.
 - Fixed: the alarm sound when you target a mob without a seal rang on every click. It now only plays with "Seal sounds" on (off by default); the "No Seal!" line on the partner panel stays.
