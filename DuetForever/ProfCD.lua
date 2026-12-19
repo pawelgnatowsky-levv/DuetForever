@@ -198,19 +198,38 @@ function M.Login()
   if t then Print("Ready on alts: " .. t) end
 end
 
+-- while playing: one notice when a recorded cooldown turns ready (those already ready at login are in M.Login)
+local announced, sessionStart = {}, nil
+function M.CheckLive()
+  local db = DB()
+  if not db or db.profCDNotify == false then return end
+  local now = time()
+  sessionStart = sessionStart or now
+  for _, r in ipairs(M.List()) do
+    local id = r.char .. "|" .. r.label .. "|" .. r.readyAt
+    if r.left <= 0 and r.readyAt > sessionStart and not announced[id] then
+      announced[id] = true
+      local msg = "Cooldown ready: " .. r.label .. " (" .. ShortName(r.char) .. ")"
+      Print("|cff40ff40" .. msg .. "|r")
+      if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(msg, 0.25, 1, 0.25) end
+      if ns.Sound then ns.Sound(SOUNDKIT and SOUNDKIT.UI_PROFESSIONS_WINDOW_OPEN) end
+    end
+  end
+end
+
 ns.slash.profcd = function(rest)
   local db = DB()
   local arg, val = (rest or ""):match("^(%S*)%s*(%S*)")
   if arg == "notify" then
     if val == "on" then db.profCDNotify = true elseif val == "off" then db.profCDNotify = false
     else db.profCDNotify = db.profCDNotify == false end
-    Print("Login notice about ready alt cooldowns: " .. (db.profCDNotify ~= false and "on" or "off"))
+    Print("Notices about ready cooldowns (login and while playing): " .. (db.profCDNotify ~= false and "on" or "off"))
     return
   end
   M.Report()
 end
 ns.slash.cds, ns.slash.profcds = ns.slash.profcd, ns.slash.profcd
-table.insert(ns.help, { cat = "alts", text = "/duet profcd (cds) - profession cooldowns of all your characters, /duet profcd notify on|off - login notice" })
+table.insert(ns.help, { cat = "alts", text = "/duet profcd (cds) - profession cooldowns of all your characters, /duet profcd notify on|off - notice at login and when a cooldown turns ready" })
 
 local last = 0
 local ev = CreateFrame("Frame")
@@ -237,4 +256,5 @@ table.insert(ns.onLoad, function()
   if db.profCDNotify == nil then db.profCDNotify = true end
   db.profCD = db.profCD or {}
   C_Timer.After(SCAN_DELAY, ns.Safe(function() M.Scan() M.Login() end))
+  if C_Timer.NewTicker then C_Timer.NewTicker(60, ns.Safe(M.CheckLive)) end
 end)

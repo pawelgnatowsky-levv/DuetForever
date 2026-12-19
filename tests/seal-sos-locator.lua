@@ -44,7 +44,9 @@ A.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 21084)
 tick(1, { A })
 A.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 20271)
 tick(0.2, { A })
-check(SL and not SL.shown, "judgement consumes seal")
+check(SL and SL.shown, "judgement keeps the seal (Forever)")
+tick(31, { A })
+check(SL and not SL.shown, "seal timer hides when the seal runs out")
 do -- a seal with an unknown spell id (e.g. new Forever Seal of Fury) is found by the "Seal of " prefix
   local real = A.env.C_Spell.GetSpellName
   local named = { [20375] = "Seal of Command", [20166] = "Seal of Wisdom", [99999] = "Seal of Fury", [99998] = "Righteous Fury" }

@@ -35,7 +35,7 @@ local SPECS = {
   spec("Exploration overlay on the world map", nil, CDB, "exploreOverlay", true, "explore", true),
   spec("Camp markers on the map", nil, CDB, "campPins", true, "farm pins", false),
   spec("Seal timer", "PALADIN", CDB, "sealTimer", true, "sealtimer", true),
-  spec("Sound 5 s before the seal ends", "PALADIN", CDB, "sealSound", false, "sealtimer sound", false),
+  spec("Seal sounds (5 s warning, no seal on target)", "PALADIN", CDB, "sealSound", false, "sealtimer sound", false),
   spec("Blessing button", "PALADIN", CDB, "blessBtn", true, "blessbtn", false),
   spec("Game ping buttons (no addon needed)", nil, DB, "gamePings", true, "gamepings", true),
   spec("Cat/bear form mana bar", "DRUID", CDB, "catMana", true, "catmana", true),

@@ -760,7 +760,8 @@ local function Reminders(withPartner)
     local guid = UnitGUID("target")
     if not IsSecret(guid) and guid ~= lastSealWarnTarget then
       lastSealWarnTarget = guid
-      Sound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3)
+      -- the alarm on targeting a mob only plays with seal sounds on (it rang on every click)
+      if CDB.sealSound then Sound(SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) end
     end
   end
   return lines
@@ -1377,10 +1378,9 @@ end
 -- Paladin: seal timer (icon with countdown + bar)
 -- In combat auras are "secret", so we count time from the seal cast
 -- (the player's UNIT_SPELLCAST_SUCCEEDED) and correct it from the aura out of combat.
--- Judgement consumes the seal.
+-- In WoW Forever Judgement no longer consumes the seal (Blizzard paladin deep dive), so Judgement does not end the timer.
 ---------------------------------------------------------------------------
 local SEAL_DURATION = 30
-local JUDGEMENT = 20271
 local SL -- timer frame
 local seal = { expires = nil, duration = SEAL_DURATION, icon = nil, name = nil }
 
@@ -1473,8 +1473,6 @@ local function OnPlayerCast(spellID)
     warned5 = false
     -- out of combat we correct from the aura right away (Forever time, if different from 30 s)
     C_Timer.After(0.3, SyncSealFromAura)
-  elseif not IsSecret(spellID) and (spellID == JUDGEMENT or (SpellName(JUDGEMENT) ~= nil and SpellName(spellID) == SpellName(JUDGEMENT))) then
-    seal.expires, seal.castAt = nil, nil
   end
 end
 
@@ -1948,7 +1946,7 @@ SlashCmdList.DUETFOREVER = function(msg)
     if not SL then Print("The seal timer is for paladins only.") return end
     if rest == "sound" or rest == "dzwiek" then
       CDB.sealSound = not CDB.sealSound
-      Print("Sound 5 s before the seal ends: " .. (CDB.sealSound and "on" or "off"))
+      Print("Seal sounds (5 s warning, no seal on target): " .. (CDB.sealSound and "on" or "off"))
       return
     end
     if rest == "on" then CDB.sealTimer = true elseif rest == "off" then CDB.sealTimer = false else CDB.sealTimer = CDB.sealTimer == false end

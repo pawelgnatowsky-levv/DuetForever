@@ -1,5 +1,10 @@
 # Duet Forever – changelog
 
+## 0.6.1 (2026-12-19) – seal fixes, cooldown notice
+- Fixed: Judgement no longer ends the seal timer. In WoW Forever Judgement does not consume the seal (Blizzard paladin deep dive), so after Judgement the addon showed "NO SEAL" while the seal was still up.
+- Fixed: the alarm sound when you target a mob without a seal rang on every click. It now only plays with "Seal sounds" on (off by default); the "No Seal!" line on the partner panel stays.
+- New: a notice (chat, centre text, sound) when a recorded profession cooldown turns ready while you play, not only at login. /duet profcd notify on|off turns both off.
+
 ## 0.6.0 (2026-12-10) – one look for every window
 - New shared theme (dark leather, bronze edge, gold titles, cream text) used by every Duet window: partner panel, Duet Journal, Legacy Points, recipe book, ping bar, layout bar. Each window has the same title band; buttons and tabs are our own flat leather buttons instead of the red game buttons, and the open tab is highlighted.
 - Recipe book: cleaner parchment (warm cream, softly aged edges, no specks or blotches). Text on the pages is plain dark ink without the drop shadow that smeared the letters. The long "Showing: ..." sentence is replaced by a short count ("171 recipes still to learn"). The Show / Source / Sort lists are our own leather lists with a short description per choice. Bookmarks: the open one is a strip of parchment, your professions are bright with a star, the others are dimmed. The search box is an ink line on the page; recipe icons have a thin frame.

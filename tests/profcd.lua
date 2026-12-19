@@ -72,6 +72,23 @@ check(ok and shared.profCD["Bank-Realm"].cds.Transmute == before, "secret cooldo
 local okT = fireMod(B, "UNIT_SPELLCAST_SUCCEEDED", "player", "g", 11479)
 tick(2, { B })
 check(okT, "cast event ok")
+
+-- live notice: a cooldown that turns ready while playing is announced once
+do
+  local M = A.ns.ProfCD
+  shared.profCDNotify = true
+  M.CheckLive() -- session start
+  shared.profCD["Levv-Realm"].cds.Mooncloth = time() + 30
+  M.CheckLive()
+  check(not chat(A, "Cooldown ready: Mooncloth"), "not announced before ready")
+  tick(40, { A })
+  M.CheckLive()
+  check(chat(A, "Cooldown ready: Mooncloth"), "announced when ready")
+  local n = 0 for _, m in ipairs(A.chat) do if m:find("Cooldown ready: Mooncloth", 1, true) then n = n + 1 end end
+  M.CheckLive()
+  local n2 = 0 for _, m in ipairs(A.chat) do if m:find("Cooldown ready: Mooncloth", 1, true) then n2 = n2 + 1 end end
+  check(n == 1 and n2 == 1, "announced once")
+end
 if FAILED then os.exit(1) end
 ]]))
 setfenv(chunk, setmetatable({ SRC = DIR .. "/DuetForever.lua", EXTRA = { DIR .. "/ProfCD.lua" } }, { __index = _G })); chunk()
